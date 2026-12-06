@@ -1,0 +1,18 @@
+{% extends 'citizens/base.html' %}
+{% load citizen_i18n %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>{% tr "Sign in" %}</h1>
+  {% if errors.detail %}<div class="notice" role="alert">{{ errors.detail }}</div>{% endif %}
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <label for="phone">{% tr "Mobile number" %}</label>
+    <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" value="{{ phone_value }}" required>
+    <label for="password">{% tr "Password" %}</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button class="btn block" type="submit" style="margin-top:14px">{% tr "Sign in" %}</button>
+  </form>
+  <p class="muted" style="margin-top:12px">New here? <a href="/report/register/">Register</a>. Police and agency staff sign in at the <a href="/login/">staff login</a>.</p>
+</div>
+{% endblock %}

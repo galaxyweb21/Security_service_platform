@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incident #{{ incident.pk }} timeline</title>
+<style>
+    body { font: 14px/1.5 system-ui, "Segoe UI", Arial, sans-serif; color: #111; background: #fff; margin: 0 auto; padding: 24px; max-width: 900px; }
+    h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; border-bottom: 2px solid #111; padding-bottom: 4px; margin: 26px 0 8px; }
+    .meta { color: #444; font-size: 12px; } .banner { border: 1px solid #b00; color: #b00; padding: 6px 10px; font-size: 12px; margin-bottom: 14px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+    .card { border: 1px solid #bbb; border-radius: 8px; padding: 10px 12px; } .card b { display: block; font-size: 24px; line-height: 1.1; } .card span { font-size: 12px; color: #444; }
+    ol { list-style: none; margin: 0; padding: 0; border-left: 3px solid #1b5fa7; }
+    li { position: relative; padding: 6px 0 10px 18px; } li::before { content: ""; position: absolute; left: -8px; top: 12px; width: 13px; height: 13px; border-radius: 50%; background: #fff; border: 3px solid #1b5fa7; }
+    li.report::before, li.camera::before { border-color: #7a3fa0; } li.incident::before { border-color: #b00; } li.cleared::before { border-color: #0b6b2f; } li.cancelled::before { border-color: #666; }
+    .gap { margin: 0 0 0 18px; padding: 2px 8px; font-size: 12px; font-weight: 700; color: #7a5b00; background: #fff8e1; border: 1px solid #e0c060; border-radius: 4px; display: inline-block; }
+    .when { font-variant-numeric: tabular-nums; color: #444; font-size: 12px; } .what { font-weight: 600; } .who { color: #444; font-size: 12px; }
+    .actions { margin: 14px 0; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; } button { padding: 6px 12px; font: inherit; }
+    .note { background: #fff8e1; border: 1px solid #e0c060; padding: 8px 10px; font-size: 12px; margin-top: 14px; } .foot { margin-top: 28px; font-size: 11px; color: #444; border-top: 1px solid #bbb; padding-top: 8px; }
+    @media print { .actions { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+{% if DEMO_BANNER %}<div class="banner">DEMO ENVIRONMENT: synthetic data only</div>{% endif %}
+<div class="actions"><button type="button" onclick="window.print()">Print or save as PDF</button><a href="?download=csv">Download CSV</a><a href="/incidents/{{ incident.pk }}/report/">Incident report</a><a href="/dashboard/">Back to dashboard</a></div>
+<h1>Incident #{{ incident.pk }} timeline</h1>
+<div class="meta">{{ incident.get_incident_type_display }} · {{ incident.get_severity_display }} · {{ incident.location_description }} · generated for {{ request.user.get_username }} · this page is recorded in the audit trail</div>
+
+<div class="cards">
+  <div class="card"><b>{{ s.steps }}</b><span>steps recorded</span></div>
+  <div class="card"><b>{{ to_incident }}</b><span>first signal to incident opened</span></div>
+  <div class="card"><b>{{ to_first_arrival }}</b><span>first signal to first unit on scene</span></div>
+  <div class="card"><b>{{ to_last_step }}</b><span>first signal to last step</span></div>
+  <div class="card"><b>{{ s.long_gaps }}</b><span>waits of {{ long_gap_min }} min or more</span></div>
+</div>
+
+<h2>What happened, in order</h2>
+<ol>
+{% for e in timeline %}
+  {% if e.long_gap %}<div class="gap">Waited {{ e.since_prev_t }} before this step</div>{% endif %}
+  <li class="{{ e.kind }}">
+    <div class="when">{{ e.ts|date:"Y-m-d H:i:s" }} UTC · +{{ e.since_start_t }}{% if e.since_prev is not None and not e.long_gap %} · {{ e.since_prev_t }} after the step before{% endif %}</div>
+    <div class="what">{{ e.title }}</div>
+    {% if e.who %}<div class="who">by {{ e.who }}</div>{% endif %}
+    {% if e.detail %}<div class="who">{{ e.detail }}</div>{% endif %}
+  </li>
+{% empty %}<li>No steps recorded.</li>{% endfor %}
+</ol>
+<div class="note">Times come from what staff and detectors recorded. A step tapped with no signal is shown at the time it was tapped (see the audit trail for how late it arrived). A long wait is a prompt to ask why, not a finding. The {{ long_gap_min }}-minute limit is a placeholder for the agencies to set. Citizens appear by report reference only.</div>
+<div class="foot">Generated {{ now|date:"Y-m-d H:i" }} UTC.</div>
+</body>
+</html>

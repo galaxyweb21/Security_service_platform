@@ -1,0 +1,111 @@
+<!doctype html>
+{% load citizen_i18n %}
+<html lang="{{ cz_lang|default:'en' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Report an incident{% endblock %} · Ghana Security Platform</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #14202b; --muted: #5a6b7b; --line: #d9e0e7;
+    --red: #ce1126; --gold: #fcd116; --green: #006b3f; --blue: #1b5fa7; --danger-bg: #fdecee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f151b; --card: #17202a; --text: #e8eef4; --muted: #9db0c2; --line: #2a3745; --danger-bg: #3a1a1f; --blue: #6aaef2; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .stripe { height: 6px; background: linear-gradient(90deg, var(--red) 33.3%, var(--gold) 33.3% 66.6%, var(--green) 66.6%); }
+  .sos { background: var(--danger-bg); border-bottom: 1px solid var(--line); padding: 8px 16px; font-size: 14px; text-align: center; }
+  .sos a { color: var(--red); font-weight: 700; text-decoration: none; margin: 0 6px; white-space: nowrap; }
+  header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 760px; margin: 0 auto; padding: 14px 16px 0; }
+  header.top a.brand { color: var(--text); font-weight: 700; text-decoration: none; }
+  header.top nav a, header.top nav button { color: var(--blue); background: none; border: 0; font: inherit; cursor: pointer; margin-left: 14px; padding: 0; text-decoration: none; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  h1 { font-size: 24px; margin: 6px 0 10px; } h2 { font-size: 18px; margin: 0 0 8px; }
+  p { margin: 0 0 12px; } .muted { color: var(--muted); font-size: 14px; }
+  label { display: block; font-weight: 600; margin: 14px 0 4px; }
+  input[type=text], input[type=password], input[type=tel], select, textarea {
+    width: 100%; padding: 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  textarea { min-height: 110px; resize: vertical; }
+  .btn { display: inline-block; background: var(--green); color: #fff; border: 0; border-radius: 10px; padding: 14px 18px; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; text-align: center; }
+  .btn.red { background: var(--red); } .btn.ghost { background: transparent; color: var(--blue); border: 1px solid var(--line); }
+  .btn.block { display: block; width: 100%; } .btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .err { color: var(--red); font-size: 14px; margin-top: 4px; } .notice { background: var(--danger-bg); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+  .ok { background: #e6f4ec; color: #0b4a2c; border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+  @media (prefers-color-scheme: dark) { .ok { background: #12301f; color: #bfe8d0; } }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; } .row > * { flex: 1 1 200px; }
+  .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin: 12px 0; }
+  .check input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+  .hp { position: absolute; left: -9999px; height: 0; overflow: hidden; }
+  .pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--line); }
+  ul.plain { list-style: none; margin: 0; padding: 0; }
+</style>
+<link rel="manifest" href="/report/manifest.webmanifest">
+<meta name="theme-color" content="#006b3f">
+<link rel="icon" href="/static/citizens/icon-192.png">
+{% block head %}{% endblock %}
+</head>
+<body>
+<div class="stripe"></div>
+<div class="sos" role="note">
+  <strong>{% tr "In an emergency call first:" %}</strong>
+  {% for number, label in emergency_numbers %}<a href="tel:{{ number }}" title="{{ label }}">{{ number }}</a>{% endfor %}
+  <span class="muted">{% tr "(112 any · 191 police · 192 fire · 193 ambulance)" %}</span>
+</div>
+<header class="top">
+  <a class="brand" href="/report/">Ghana Security Platform · Citizen reports</a>
+  <nav>
+    {% if profile %}
+      <a href="/report/new/">{% tr "Report" %}</a><a href="/report/mine/">{% tr "My reports" %}</a>
+      <form method="post" action="/report/logout/" style="display:inline">{% csrf_token %}<button type="submit">{% tr "Sign out" %}</button></form>
+    {% endif %}
+    {% if cz_languages|length > 1 %}
+      <span class="langs" role="group" aria-label="Language">
+      {% for code, name in cz_languages %}<a href="/report/lang/{{ code }}/?next={{ request.get_full_path|urlencode }}" lang="{{ code }}" {% if code == cz_lang %}aria-current="true" style="font-weight:700;text-decoration:underline"{% endif %}>{{ name }}</a>{% endfor %}
+      </span>
+    {% endif %}
+  </nav>
+</header>
+<div id="netNote" class="notice" role="status" hidden style="margin:0;text-align:center">No signal. You can still write a report; it is saved on this phone and sent when the signal returns. In an emergency call 112.</div>
+<div id="sentNote" class="ok" role="status" hidden style="margin:0;text-align:center"></div>
+<main>
+  {% if messages %}{% for m in messages %}<div class="{% if m.tags == 'error' %}notice{% else %}ok{% endif %}" role="status">{{ m }}</div>{% endfor %}{% endif %}
+  {% block content %}{% endblock %}
+</main>
+<script src="/static/citizens/offline.js"></script>
+<script>
+(function () {
+  var OWNER = "{% if profile %}{{ profile.pk }}{% endif %}";
+  window.gspOwner = OWNER;
+  function cookie(n) { var m = document.cookie.match('(?:^|; )' + n + '=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; }
+  function net() { var n = document.getElementById('netNote'); if (n) n.hidden = navigator.onLine !== false; }
+  window.addEventListener('online', function () { net(); flush(); }); window.addEventListener('offline', net); net();
+  if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/report/sw.js', { scope: '/report/' }).catch(function () {}); }
+  function flush() {
+    if (!OWNER || !window.gspQueue || !gspQueue.count(OWNER) || navigator.onLine === false) return;
+    gspQueue.flush(OWNER, cookie('csrftoken')).then(function (r) {
+      var box = document.getElementById('sentNote'); if (!box) return;
+      var parts = [];
+      if (r.sent.length) parts.push('Your saved report was sent. Reference: ' + r.sent.join(', ') + '.');
+      r.dropped.forEach(function (d) { parts.push(d); });
+      if (parts.length) { box.textContent = parts.join(' '); box.hidden = false; }
+      if (r.sent.length) document.dispatchEvent(new CustomEvent('gsp-sent', { detail: r.sent[0] }));
+    });
+  }
+  window.gspFlushSaved = flush;
+  flush();
+  // Signing out removes what this phone saved, so the next person on the phone never sends it. Say so first.
+  var out = document.querySelector('form[action="/report/logout/"]');
+  if (out) out.addEventListener('submit', function (ev) {
+    var n = OWNER && window.gspQueue ? gspQueue.count(OWNER) : 0;
+    if (n && !confirm('You have ' + n + ' report(s) saved on this phone that were not sent yet. Signing out will delete them. Sign out anyway?')) { ev.preventDefault(); return; }
+    if (n) gspQueue.clear(OWNER);
+    if (window.caches) caches.delete('gsp-citizen-v1');
+  });
+})();
+</script>
+</body>
+</html>

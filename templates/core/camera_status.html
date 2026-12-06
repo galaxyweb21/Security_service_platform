@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera health and accuracy</title>
+<style>
+    :root { color-scheme: light; }
+    body { font: 14px/1.5 system-ui, "Segoe UI", Arial, sans-serif; color: #111; background: #fff; margin: 0 auto; padding: 24px; max-width: 980px; }
+    h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; border-bottom: 2px solid #111; padding-bottom: 4px; margin: 24px 0 8px; }
+    .meta { color: #444; font-size: 12px; } .banner { border: 1px solid #b00; color: #b00; padding: 6px 10px; font-size: 12px; margin-bottom: 14px; }
+    .note { background: #f4f6f8; border-left: 4px solid #1b5fa7; padding: 10px 12px; margin: 14px 0; font-size: 13px; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; } th, td { border: 1px solid #bbb; padding: 5px 8px; text-align: left; } th { background: #f0f0f0; }
+    td.n { text-align: right; font-variant-numeric: tabular-nums; }
+    .st { display: inline-block; padding: 1px 9px; border-radius: 10px; font-weight: 700; font-size: 12px; border: 1px solid #111; }
+    .online { background: #d6f2df; } .stale { background: #fff1c2; } .offline, .never { background: #fbd5d5; }
+    .warn { border: 1px solid #b00; background: #fdecee; padding: 8px 12px; margin: 10px 0; }
+    .dim { color: #666; font-size: 12px; } .actions { margin: 14px 0; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    select, button { padding: 6px 12px; font: inherit; } @media print { .actions { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+{% if DEMO_BANNER %}<div class="banner">DEMO ENVIRONMENT: synthetic data only</div>{% endif %}
+<form class="actions" method="get">
+  <label for="d">Period:</label>
+  <select name="days" id="d" onchange="this.form.submit()">{% for c in days_choices %}<option value="{{ c }}"{% if c == days %} selected{% endif %}>Last {{ c }} days</option>{% endfor %}</select>
+  <button type="button" onclick="window.print()">Print or save as PDF</button> <a href="/dashboard/">Back to dashboard</a>
+</form>
+<h1>Camera health and detector accuracy</h1>
+<div class="meta">Last {{ days }} days · generated {{ now|date:"Y-m-d H:i" }} UTC · {{ total }} detections · median time to review: {{ median_review }}</div>
+
+{% if overdue %}
+<div class="warn"><strong>{{ overdue|length }} alert{{ overdue|length|pluralize }} waiting more than {{ overdue_minutes }} minutes for a decision:</strong>
+{% for o in overdue %}<div>{{ o.kind }} at {{ o.camera }}, waiting {{ o.waiting }}</div>{% endfor %}</div>
+{% endif %}
+
+<h2>Cameras</h2>
+{% if cams %}
+<table>
+<tr><th>Camera</th><th>Status</th><th>Last contact</th><th>Confirmed</th><th>Dismissed</th><th>Waiting</th><th>Real alerts</th><th>Sample</th></tr>
+{% for r in cams %}<tr>
+  <td>{{ r.cam.code }}<div class="dim">{{ r.cam.name }}{% if r.cam.is_demo %} · demo{% endif %}{% if not r.active %} · retired{% endif %}</div></td>
+  <td>{% if r.active %}<span class="st {{ r.state }}">{{ r.state|title }}</span>{% else %}-{% endif %}</td>
+  <td>{{ r.age }}{% if r.age != 'never' %} ago{% endif %}</td>
+  <td class="n">{{ r.t.confirmed }}</td><td class="n">{{ r.t.dismissed }}</td><td class="n">{{ r.t.pending }}</td>
+  <td class="n">{{ r.pct }}</td><td class="dim">{{ r.t.sample }}</td></tr>{% endfor %}
+</table>
+<p class="dim">Online = contact in the last 5 minutes, stale = within the hour. A camera that is "offline" or "never" seen is not watching anything. Cameras report in through the heartbeat call.</p>
+{% else %}<p>No cameras registered yet.</p>{% endif %}
+
+<h2>Accuracy by kind of detection</h2>
+{% if kinds %}
+<table><tr><th>Kind</th><th>Confirmed</th><th>Dismissed</th><th>Real alerts</th><th>Sample</th></tr>
+{% for k in kinds %}<tr><td>{{ k.label }}</td><td class="n">{{ k.t.confirmed }}</td><td class="n">{{ k.t.dismissed }}</td><td class="n">{{ k.pct }}</td><td class="dim">{{ k.t.sample }}</td></tr>{% endfor %}
+</table>
+{% else %}<p>No detections in this period.</p>{% endif %}
+<div class="note"><strong>How to read "Real alerts".</strong> Of the alerts an operator decided on, the share that were confirmed (a low figure means many false alarms). It says nothing about events the cameras <em>missed</em>; measuring that needs footage with known events. Figures based on fewer than {{ min_decided }} decisions are marked "too few to judge".</div>
+<p class="meta">Viewing this page is recorded in the audit trail.</p>
+</body>
+</html>

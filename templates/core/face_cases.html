@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face cases</title>
+<style>
+  body { font: 14px/1.5 system-ui, "Segoe UI", Arial, sans-serif; color: #111; background: #fff; margin: 0 auto; padding: 20px; max-width: 980px; }
+  h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; border-bottom: 2px solid #111; padding-bottom: 4px; margin: 24px 0 8px; }
+  .banner { border: 1px solid #b00; color: #b00; padding: 6px 10px; font-size: 12px; margin-bottom: 12px; }
+  .note { background: #fff8e1; border: 1px solid #e0c060; padding: 8px 10px; font-size: 12px; margin: 10px 0; }
+  .err { background: #fdecea; border: 1px solid #b00; color: #700; padding: 8px 10px; margin: 8px 0; display: none; }
+  label { display: block; font-weight: 600; margin: 10px 0 2px; } input[type=text], select, textarea { width: 100%; box-sizing: border-box; padding: 6px; font: inherit; }
+  textarea { min-height: 60px; } button { padding: 7px 14px; font: inherit; cursor: pointer; margin: 6px 6px 0 0; }
+  table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ddd; vertical-align: top; }
+  .band-strong { color: #0b6b2f; font-weight: 700; } .band-possible { color: #7a5b00; font-weight: 700; } .band-weak { color: #666; }
+  .bad { color: #b00; font-weight: 700; } .profile { border: 2px solid #1b5fa7; border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+  .profile dt { font-weight: 600; float: left; clear: left; width: 170px; } .profile dd { margin: 0 0 2px 180px; }
+  .hide { display: none; } .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+</style>
+</head>
+<body>
+{% if DEMO_BANNER %}<div class="banner">DEMO ENVIRONMENT: synthetic faces and records only. No real person is involved.</div>{% endif %}
+<div class="row"><a href="/dashboard/">Back to dashboard</a></div>
+<h1>Face cases</h1>
+<div class="note">{{ notice }} Every action on this page is recorded in the audit trail.</div>
+<form id="csrf">{% csrf_token %}</form>
+<div id="err" class="err" role="alert"></div>
+
+{% if can_open %}
+<section id="open">
+  <h2>1. Open a case</h2>
+  <label for="ref">Case reference</label><input id="ref" type="text" maxlength="60" placeholder="e.g. CR-2026-0042">
+  <label for="reason">Why this search is needed</label><textarea id="reason" maxlength="300" placeholder="Serious offence, where it happened, why the face matters"></textarea>
+  <label for="sighting">Face captured at the scene (a recent camera sighting)</label>
+  <select id="sighting"><option value="">Loading...</option></select>
+  <button id="go" type="button">Search the registry</button>
+  <button id="refresh" type="button">Refresh sightings</button>
+  {% if DEMO_BANNER %}<button id="demoescape" type="button" title="Demo only: made-up faces on the registered cameras">Create a simulated escape (demo)</button>{% endif %}
+</section>
+
+<section id="candsec" class="hide">
+  <h2>2. Possible matches</h2>
+  <p class="meta">Names are hidden until you confirm one. Compare the camera image and the registry photo yourself.</p>
+  <table><thead><tr><th></th><th>Ghana Card</th><th>Gender</th><th>Region</th><th>Score</th></tr></thead><tbody id="cands"></tbody></table>
+  <p id="nocand" class="hide">No registry face is similar enough. Nothing is shown.</p>
+  <div id="confirmbox" class="hide">
+    <label><input type="checkbox" id="sawfoot"> I looked at the camera image</label>
+    <label><input type="checkbox" id="sawreg"> I looked at the registry photo</label>
+    <label for="cnote">What you based this on</label><textarea id="cnote" maxlength="300" placeholder="e.g. same scar, ear shape and hairline"></textarea>
+    <button id="confirm" type="button">Confirm this person</button>
+  </div>
+</section>
+
+<section id="profsec" class="hide">
+  <h2>3. Registry record</h2>
+  <div class="profile"><dl id="prof"></dl></div>
+  <div id="trackreq">
+    <label for="treason">Why tracking is needed (a second person must approve)</label>
+    <textarea id="treason" maxlength="300"></textarea>
+    <button id="reqtrack" type="button">Request approval to track</button>
+  </div>
+  <p id="waiting" class="hide">Waiting for a supervisor to approve. You cannot approve your own request.</p>
+</section>
+
+<section id="tracksec" class="hide">
+  <h2>4. Movement</h2>
+  <p id="trackinfo" class="meta"></p>
+  <svg id="map" width="100%" viewBox="0 0 600 260" role="img" aria-label="Path of the sightings"></svg>
+  <table><thead><tr><th>Time</th><th>Camera</th><th>Score</th><th>From previous</th><th></th></tr></thead><tbody id="points"></tbody></table>
+  <button id="refreshtrack" type="button">Refresh</button> <button id="close" type="button">Close this case</button>
+</section>
+{% endif %}
+
+{% if can_approve %}
+<section id="approve">
+  <h2>Waiting for your decision</h2>
+  <p class="meta">You see the case, who asked and why. You do not see any face or name. Approval lasts {{ track_hours }} hours.</p>
+  <table><thead><tr><th>Case</th><th>Asked by</th><th>Reason</th><th>Confirmed card</th><th></th></tr></thead><tbody id="queue"></tbody></table>
+  <button id="refreshq" type="button">Refresh</button>
+</section>
+{% endif %}
+
+<script>
+(function () {
+  var token = document.querySelector('#csrf input[name=csrfmiddlewaretoken]').value;
+  var $ = function (id) { return document.getElementById(id); };
+  var caseId = null;
+  function err(msg) { var e = $('err'); e.textContent = msg || ''; e.style.display = msg ? 'block' : 'none'; if (msg) window.scrollTo(0, 0); }
+  function call(method, url, body) {
+    return fetch(url, { method: method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': token },
+      body: body ? JSON.stringify(body) : undefined }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) { throw new Error(d.error || d.detail || ('Request failed (' + r.status + ')')); } return d; });
+    });
+  }
+  function el(tag, text, cls) { var n = document.createElement(tag); if (text !== undefined && text !== null) n.textContent = text; if (cls) n.className = cls; return n; }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function show(id, on) { var n = $(id); if (n) n.classList.toggle('hide', !on); }
+  function when(s) { return new Date(s).toLocaleString(); }
+
+  function loadSightings() {
+    if (!$('sighting')) return;
+    call('GET', '/api/face-sightings/recent/').then(function (d) {
+      var s = $('sighting'); clear(s);
+      if (!d.results.length) { s.appendChild(el('option', 'No sightings in the last 24 hours', '')); return; }
+      d.results.forEach(function (r) { var o = el('option', when(r.detected_at) + ' - ' + r.camera_name + ' (' + r.camera + ')'); o.value = r.id; s.appendChild(o); });
+    }).catch(function (e) { err(e.message); });
+  }
+  function showProfile(p) {
+    var dl = $('prof'); clear(dl);
+    var rows = [['Name', p.name], ['Ghana Card', p.ghana_card], ['Date of birth', p.date_of_birth], ['Gender', p.gender], ['Region', p.region], ['Hometown', p.hometown],
+      ['House address', p.house_address], ['Digital address', p.digital_address], ['District', p.district], ['Phone', p.phone], ['Occupation', p.occupation],
+      ['Next of kin', p.next_of_kin], ['Fingerprint on file', p.fingerprint_on_file ? 'Yes (synthetic reference)' : 'No'], ['Photo on file', p.photo_on_file ? 'Yes (synthetic reference)' : 'No'],
+      ['Already on wanted list', p.is_wanted ? 'Yes' : 'No']];
+    rows.forEach(function (r) { if (r[1] === undefined || r[1] === '') return; dl.appendChild(el('dt', r[0])); dl.appendChild(el('dd', r[1])); });
+    show('profsec', true); show('candsec', false);
+  }
+  function showCandidates(list) {
+    var tb = $('cands'); clear(tb);
+    list.forEach(function (c) {
+      var tr = el('tr'); var td = el('td'); var rb = document.createElement('input'); rb.type = 'radio'; rb.name = 'cand'; rb.value = c.person_id; td.appendChild(rb); tr.appendChild(td);
+      tr.appendChild(el('td', c.ghana_card)); tr.appendChild(el('td', c.gender)); tr.appendChild(el('td', c.region));
+      tr.appendChild(el('td', c.score.toFixed(3) + ' (' + c.band + ')', 'band-' + c.band)); tb.appendChild(tr);
+    });
+    show('nocand', !list.length); show('confirmbox', list.length > 0); show('candsec', true);
+  }
+  if ($('go')) {
+    $('go').onclick = function () {
+      err('');
+      call('POST', '/api/face-cases/', { case_ref: $('ref').value, reason: $('reason').value, sighting_id: $('sighting').value }).then(function (d) {
+        caseId = d.case.id; showCandidates(d.candidates);
+      }).catch(function (e) { err(e.message); });
+    };
+    $('refresh').onclick = loadSightings;
+    if ($('demoescape')) $('demoescape').onclick = function () {
+      err(''); call('POST', '/api/face-sightings/demo/').then(function () { loadSightings(); }).catch(function (e) { err(e.message); });
+    };
+    $('confirm').onclick = function () {
+      err(''); var sel = document.querySelector('input[name=cand]:checked');
+      if (!sel) { err('Pick one of the possible matches first.'); return; }
+      call('POST', '/api/face-cases/' + caseId + '/confirm/', { person_id: Number(sel.value), note: $('cnote').value, saw_footage: $('sawfoot').checked, saw_registry: $('sawreg').checked })
+        .then(function (d) { showProfile(d.person); }).catch(function (e) { err(e.message); });
+    };
+    $('reqtrack').onclick = function () {
+      err(''); call('POST', '/api/face-cases/' + caseId + '/request-track/', { reason: $('treason').value }).then(function () {
+        show('trackreq', false); show('waiting', true); pollTrack();
+      }).catch(function (e) { err(e.message); });
+    };
+    var timer = null;
+    function pollTrack() { clearTimeout(timer); timer = setTimeout(loadTrack, 5000); }
+    function loadTrack() {
+      call('GET', '/api/face-cases/' + caseId + '/track/').then(function (d) { show('waiting', false); drawTrack(d); pollTrack(); }).catch(function (e) {
+        if (/not approved|ended/.test(e.message)) { if ($('tracksec').classList.contains('hide')) { pollTrack(); } else { err(e.message); } } else { err(e.message); }
+      });
+    }
+    function drawTrack(d) {
+      show('tracksec', true);
+      $('trackinfo').textContent = d.summary.points + ' sighting(s) on ' + d.summary.cameras + ' camera(s). Tracking ends ' + when(d.ends_at) + '. ' + d.notice;
+      var tb = $('points'); clear(tb);
+      d.points.forEach(function (p) {
+        var tr = el('tr'); tr.appendChild(el('td', when(p.at))); tr.appendChild(el('td', p.name + ' (' + p.camera + ')')); tr.appendChild(el('td', p.score.toFixed(3)));
+        tr.appendChild(el('td', p.km_from_previous === null ? '-' : p.km_from_previous + ' km, ' + (p.kmh === null ? '?' : p.kmh) + ' km/h'));
+        tr.appendChild(el('td', p.implausible ? 'Too fast for one person: probably a different face' : '', 'bad')); tb.appendChild(tr);
+      });
+      var svg = $('map'); clear(svg); var ns = 'http://www.w3.org/2000/svg';
+      if (!d.points.length) return;
+      var lats = d.points.map(function (p) { return p.lat; }), lons = d.points.map(function (p) { return p.lon; });
+      var minLa = Math.min.apply(null, lats), maxLa = Math.max.apply(null, lats), minLo = Math.min.apply(null, lons), maxLo = Math.max.apply(null, lons);
+      var sx = function (lo) { return maxLo === minLo ? 300 : 30 + (lo - minLo) / (maxLo - minLo) * 540; };
+      var sy = function (la) { return maxLa === minLa ? 130 : 230 - (la - minLa) / (maxLa - minLa) * 200; };
+      d.points.forEach(function (p, i) {
+        if (i > 0) { var ln = document.createElementNS(ns, 'line'); var q = d.points[i - 1];
+          ln.setAttribute('x1', sx(q.lon)); ln.setAttribute('y1', sy(q.lat)); ln.setAttribute('x2', sx(p.lon)); ln.setAttribute('y2', sy(p.lat));
+          ln.setAttribute('stroke', p.implausible ? '#b00' : '#1b5fa7'); ln.setAttribute('stroke-width', '2'); if (p.implausible) ln.setAttribute('stroke-dasharray', '6 4'); svg.appendChild(ln); }
+      });
+      d.points.forEach(function (p, i) {
+        var c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', sx(p.lon)); c.setAttribute('cy', sy(p.lat)); c.setAttribute('r', 7); c.setAttribute('fill', '#1b5fa7'); svg.appendChild(c);
+        var t = document.createElementNS(ns, 'text'); t.setAttribute('x', sx(p.lon) + 10); t.setAttribute('y', sy(p.lat) + 4); t.setAttribute('font-size', '12'); t.textContent = (i + 1) + ' ' + p.camera; svg.appendChild(t);
+      });
+    }
+    $('refreshtrack').onclick = loadTrack;
+    $('close').onclick = function () { call('POST', '/api/face-cases/' + caseId + '/close/').then(function () { clearTimeout(timer); show('tracksec', false); show('profsec', false); err(''); loadSightings(); }).catch(function (e) { err(e.message); }); };
+    loadSightings();
+  }
+  if ($('queue')) {
+    var load = function () {
+      call('GET', '/api/face-cases/waiting/').then(function (d) {
+        var tb = $('queue'); clear(tb);
+        if (!d.results.length) { var tr = el('tr'); var td = el('td', 'Nothing is waiting.'); td.colSpan = 5; tr.appendChild(td); tb.appendChild(tr); }
+        d.results.forEach(function (c) {
+          var tr = el('tr'); [c.case_ref, c.track_requested_by, c.track_reason, c.confirmed_ghana_card || '-'].forEach(function (v) { tr.appendChild(el('td', v)); });
+          var td = el('td'); var a = el('button', 'Approve'); var b = el('button', 'Decline');
+          a.onclick = function () { err(''); call('POST', '/api/face-cases/' + c.id + '/approve-track/', {}).then(load).catch(function (e) { err(e.message); }); };
+          b.onclick = function () { var why = prompt('Why decline? (at least 20 characters)'); if (why === null) return; err(''); call('POST', '/api/face-cases/' + c.id + '/decline-track/', { reason: why }).then(load).catch(function (e) { err(e.message); }); };
+          td.appendChild(a); td.appendChild(b); tr.appendChild(td); tb.appendChild(tr);
+        });
+      }).catch(function (e) { err(e.message); });
+    };
+    $('refreshq').onclick = load; load();
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oversight review · last {{ days }} days</title>
+<style>
+    body { font: 14px/1.5 system-ui, "Segoe UI", Arial, sans-serif; color: #111; background: #fff; margin: 0 auto; padding: 24px; max-width: 960px; }
+    h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; border-bottom: 2px solid #111; padding-bottom: 4px; margin: 26px 0 8px; }
+    .meta { color: #444; font-size: 12px; } .banner { border: 1px solid #b00; color: #b00; padding: 6px 10px; font-size: 12px; margin-bottom: 14px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+    .card { border: 1px solid #bbb; border-radius: 8px; padding: 10px 12px; } .card b { display: block; font-size: 26px; line-height: 1.1; } .card span { font-size: 12px; color: #444; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; } th, td { border: 1px solid #bbb; padding: 5px 8px; text-align: left; } th { background: #f0f0f0; }
+    td.n { text-align: right; font-variant-numeric: tabular-nums; } .review { color: #b00; font-weight: 700; } .note-l { color: #7a5b00; font-weight: 700; } .good { color: #0b6b2f; font-weight: 700; }
+    .bar { background: #dbe7f5; height: 14px; border-radius: 3px; } .bar i { display: block; height: 14px; background: #1b5fa7; border-radius: 3px; }
+    .actions { margin: 14px 0; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; } button, select { padding: 6px 12px; font: inherit; }
+    .note { background: #fff8e1; border: 1px solid #e0c060; padding: 8px 10px; font-size: 12px; margin-top: 14px; }
+    .none { color: #444; font-style: italic; } .foot { margin-top: 28px; font-size: 11px; color: #444; border-top: 1px solid #bbb; padding-top: 8px; }
+    @media print { .actions { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+{% if DEMO_BANNER %}<div class="banner">DEMO ENVIRONMENT: synthetic data only</div>{% endif %}
+<form class="actions" method="get">
+  <label for="d">Period:</label>
+  <select name="days" id="d" onchange="this.form.submit()">{% for c in choices %}<option value="{{ c }}"{% if c == days %} selected{% endif %}>Last {{ c }} day{{ c|pluralize }}</option>{% endfor %}</select>
+  <button type="button" onclick="window.print()">Print or save as PDF</button>
+  <span>Download CSV:</span> <a href="?days={{ days }}&download=csv&part=findings">items to check</a> · <a href="?days={{ days }}&download=csv&part=people">people</a> · <a href="?days={{ days }}&download=csv&part=daily">by day</a> · <a href="?days={{ days }}&download=csv&part=kinds">kinds</a>
+  <a href="/dashboard/">Back to dashboard</a>
+</form>
+<h1>Oversight review: last {{ days }} day{{ days|pluralize }}</h1>
+<div class="meta">to {{ now|date:"Y-m-d H:i" }} UTC · generated for {{ request.user.get_username }} · this page is itself recorded in the audit trail</div>
+
+<div class="cards">
+  <div class="card"><b>{{ s.total }}</b><span>audit entries</span></div>
+  <div class="card"><b>{{ s.sensitive }}</b><span>sensitive reads, captures or exports</span></div>
+  <div class="card"><b>{{ s.n_people }}</b><span>people with activity</span></div>
+  <div class="card"><b>{{ s.findings|length }}</b><span>items for a reviewer to check</span></div>
+  <div class="card"><b>{% if chain is None %}?{% elif chain.intact %}<span class="good">Intact</span>{% else %}<span class="review">Broken</span>{% endif %}</b><span>sealed audit chain</span></div>
+</div>
+{% if truncated %}<div class="note">Only the newest entries were read, so counts for a long period may be low. Choose a shorter period.</div>{% endif %}
+
+<h2>Items for a reviewer to check</h2>
+{% if s.findings %}<table><tr><th>Level</th><th>Person</th><th>What was seen</th><th>Detail</th></tr>
+{% for f in s.findings %}<tr><td><span class="{% if f.level == 'review' %}review{% else %}note-l{% endif %}">{{ f.level|title }}</span></td><td>{{ f.user }}</td><td>{{ f.title }}</td><td>{{ f.detail }}</td></tr>{% endfor %}</table>
+{% else %}<p class="none">Nothing crossed a threshold in this period.</p>{% endif %}
+<div class="note">These are prompts, not findings of wrongdoing. A busy shift, night duty or a training day can trip them. The thresholds are placeholders that the oversight body must set.</div>
+
+<h2>Activity by day</h2>
+{% if daily %}<table><tr><th>Day</th><th class="n">Entries</th><th style="width:50%"></th></tr>
+{% for d in daily %}<tr><td>{{ d.day|date:"Y-m-d" }}</td><td class="n">{{ d.n }}</td><td><div class="bar"><i style="width:{{ d.bar }}%"></i></div></td></tr>{% endfor %}</table>
+{% else %}<p class="none">No activity in this period.</p>{% endif %}
+
+<h2>Most active people (sensitive reads first)</h2>
+{% if s.people %}<table><tr><th>Person</th><th class="n">All entries</th><th class="n">Sensitive</th><th class="n">Busiest hour</th><th class="n">Refused</th><th class="n">Exports</th></tr>
+{% for p in s.people %}<tr><td>{{ p.user }}</td><td class="n">{{ p.total }}</td><td class="n">{{ p.sensitive }}</td><td class="n">{{ p.peak_hour }}</td><td class="n">{{ p.denied }}</td><td class="n">{{ p.exports }}</td></tr>{% endfor %}</table>
+{% else %}<p class="none">None.</p>{% endif %}
+
+<h2>What was recorded</h2>
+{% if s.by_kind %}<table><tr><th>Kind of entry</th><th class="n">Count</th></tr>{% for k, n in s.by_kind %}<tr><td>{{ k }}</td><td class="n">{{ n }}</td></tr>{% endfor %}</table>
+{% else %}<p class="none">None.</p>{% endif %}
+
+<div class="foot">Thresholds in use: {{ s.thresholds.burst_count }} sensitive reads in an hour · {{ s.thresholds.night_count }} at night · {{ s.thresholds.denied_count }} refusals · {{ s.thresholds.export_count }} exports. The platform does not decide who is at fault; a person does.</div>
+</body>
+</html>

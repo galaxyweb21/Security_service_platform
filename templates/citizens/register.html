@@ -1,0 +1,65 @@
+{% extends 'citizens/base.html' %}
+{% load citizen_i18n %}
+{% block title %}Register{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>{% tr "Register" %}</h1>
+  <p class="muted">Use your Ghana Card, or your ECOWAS card if you are a national of another ECOWAS country. We keep a one-way code of your card number, not the number itself.</p>
+  {% if errors.detail %}<div class="notice" role="alert">{{ errors.detail }}</div>{% endif %}
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+
+    <label for="full_name">{% tr "Full name" %}</label>
+    <input id="full_name" name="full_name" type="text" autocomplete="name" value="{{ values.full_name }}" required>
+    {% if errors.full_name %}<div class="err">{% tr errors.full_name %}</div>{% endif %}
+
+    <label for="phone">{% tr "Mobile number" %}</label>
+    <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="024 123 4567" value="{{ values.phone }}" required>
+    {% if errors.phone %}<div class="err">{% tr errors.phone %}</div>{% endif %}
+
+    <label for="id_type">{% tr "Card" %}</label>
+    <select id="id_type" name="id_type">
+      <option value="GHANA_CARD" {% if values.id_type != 'ECOWAS_CARD' %}selected{% endif %}>Ghana Card</option>
+      <option value="ECOWAS_CARD" {% if values.id_type == 'ECOWAS_CARD' %}selected{% endif %}>ECOWAS card (other ECOWAS country)</option>
+    </select>
+
+    <div id="countryRow" {% if values.id_type != 'ECOWAS_CARD' %}hidden{% endif %}>
+      <label for="id_country">Country that issued the card</label>
+      <select id="id_country" name="id_country">
+        <option value="">Choose…</option>
+        {% for code, name in countries %}<option value="{{ code }}" {% if values.id_country == code %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+
+    <label for="id_number">{% tr "Card number" %}</label>
+    <input id="id_number" name="id_number" type="text" autocomplete="off" autocapitalize="characters" placeholder="GHA-123456789-0" value="{{ values.id_number }}" required>
+    {% if errors.id_number %}<div class="err">{{ errors.id_number }}</div>{% endif %}
+
+    <label for="password">{% tr "Password" %}</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" required>
+    {% if errors.password %}<div class="err">{{ errors.password }}</div>{% endif %}
+    <label for="password2">{% tr "Repeat password" %}</label>
+    <input id="password2" name="password2" type="password" autocomplete="new-password" required>
+    {% if errors.password2 %}<div class="err">{{ errors.password2 }}</div>{% endif %}
+
+    <label class="check"><input type="checkbox" name="consent" {% if values.consent %}checked{% endif %}>
+      <span>I have read the <a href="/report/privacy/" target="_blank" rel="noopener">privacy notice</a> and agree that my details and reports are processed for public safety.</span></label>
+    {% if errors.consent %}<div class="err">{{ errors.consent }}</div>{% endif %}
+
+    <button class="btn block" type="submit">Register and text me a code</button>
+  </form>
+  <p class="muted" style="margin-top:12px">Already registered? <a href="/report/login/">Sign in</a></p>
+</div>
+<script>
+  (function () {
+    var type = document.getElementById('id_type'), row = document.getElementById('countryRow'), num = document.getElementById('id_number');
+    function sync() {
+      var ecowas = type.value === 'ECOWAS_CARD';
+      row.hidden = !ecowas;
+      num.placeholder = ecowas ? 'Card number' : 'GHA-123456789-0';
+    }
+    type.addEventListener('change', sync); sync();
+  })();
+</script>
+{% endblock %}

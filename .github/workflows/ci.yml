@@ -1,0 +1,47 @@
+name: tests
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.8", "3.11"]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gsp
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: ghana_security_services
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gsp" --health-interval 5s --health-retries 10
+    env:
+      DJANGO_DEBUG: "1"
+      DB_USER: gsp
+      DB_PASSWORD: ci-only-password
+      DB_HOST: localhost
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - name: Migrations are up to date
+        run: python manage.py makemigrations --check --dry-run
+      - name: Pure-Python tests
+        run: >
+          python -m pytest core/tests/test_policy_and_net.py core/tests/test_face_scoring.py
+          core/tests/test_face_engine.py core/tests/test_audit_chain.py
+          core/tests/test_flag_rules.py core/tests/test_boundary.py core/tests/test_places.py
+          core/tests/test_map_providers.py core/tests/test_geo.py core/tests/test_totp.py core/tests/test_camera_demo.py core/tests/test_outbox.py core/tests/test_mjpeg_server.py core/tests/test_detector_rules.py core/tests/test_shift_summary.py core/tests/test_hotspots.py core/tests/test_directions.py incidents/tests/test_response_rules.py incidents/tests/test_camera_rules.py incidents/tests/test_tracking_rules.py incidents/tests/test_camera_stats.py
+          citizens/tests/test_rules.py citizens/tests/test_translations.py incidents/tests
+      - name: Voice guidance logic (Node)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node tools/test_guidance.js
+      - name: Django tests
+        run: python manage.py test core citizens

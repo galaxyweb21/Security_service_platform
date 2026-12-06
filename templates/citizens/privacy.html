@@ -1,0 +1,32 @@
+{% extends 'citizens/base.html' %}
+{% block title %}Privacy notice{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Privacy notice</h1>
+  <p class="muted">Version {{ consent_version }}. This is a plain-language summary for the platform operator to review with its legal adviser and data-protection registration (Data Protection Act, 2012 (Act 843)) before going live.</p>
+  <h2>What we keep</h2>
+  <ul>
+    <li>Your name and mobile number.</li>
+    <li>Photos you attach to a report: we remove the location and other hidden details inside the photo, keep a smaller copy for responders only, and delete it after 90 days (a year if the report becomes an incident). Each time a responder opens a photo it is recorded.</li>
+    <li>A one-way code made from your card number, plus its last four characters. We do not store the card number or a photo of the card.</li>
+    <li>Each report: what you described, where, when, and your account.</li>
+  </ul>
+  <h2>Why</h2>
+  <ul>
+    <li>To confirm you control the phone number, and to stop one card opening many accounts.</li>
+    <li>To send your report to the right responders and let you follow it.</li>
+    <li>To limit false and abusive reports.</li>
+  </ul>
+  <h2>Who sees it</h2>
+  <ul>
+    <li>Responders see what you reported and where. They see your name and phone only if you did not choose to stay anonymous to responders, and only the agencies that act on reports. Every such view is recorded.</li>
+    <li>If you choose "keep my identity from responders", they do not see who you are. The platform still knows, so that abuse can be dealt with.</li>
+  </ul>
+  <h2>Your location</h2>
+  <p>Your phone's location is used only when you tap "Use my location" or drop a pin. It is stored with that report.</p>
+  <h2>Your choices</h2>
+  <p>You can close your account at any time under "My reports". Your name, phone number and card code are erased. Reports are kept without your details.</p>
+  <h2>False reports</h2>
+  <p>Knowingly giving false information to the police is an offence. Abusive accounts can be suspended.</p>
+</div>
+{% endblock %}

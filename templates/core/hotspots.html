@@ -1,0 +1,54 @@
+{% load region_names %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hotspot outlook · next {{ horizon }} hours</title>
+<style>
+    :root { color-scheme: light; }
+    body { font: 14px/1.5 system-ui, "Segoe UI", Arial, sans-serif; color: #111; background: #fff; margin: 0 auto; padding: 24px; max-width: 900px; }
+    h1 { font-size: 22px; margin: 0 0 4px; } .meta { color: #444; font-size: 12px; }
+    .banner { border: 1px solid #b00; color: #b00; padding: 6px 10px; font-size: 12px; margin-bottom: 14px; }
+    .note { background: #f4f6f8; border-left: 4px solid #1b5fa7; padding: 10px 12px; margin: 14px 0; font-size: 13px; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { border: 1px solid #bbb; padding: 6px 8px; text-align: left; } th { background: #f0f0f0; }
+    td.n { text-align: right; font-variant-numeric: tabular-nums; }
+    .lv { display: inline-block; padding: 1px 9px; border-radius: 10px; font-weight: 700; font-size: 12px; border: 1px solid #111; }
+    .high { background: #fbd5d5; } .medium { background: #fff1c2; } .low { background: #e6efe9; }
+    .bar { height: 8px; background: #1b5fa7; border-radius: 4px; min-width: 2px; }
+    .lowconf { color: #7a5b00; font-size: 12px; }
+    .actions { margin: 14px 0; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; } select, button { padding: 6px 12px; font: inherit; }
+    @media print { .actions { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+{% if DEMO_BANNER %}<div class="banner">DEMO ENVIRONMENT: synthetic data only. Outlook below is computed from demo incidents.</div>{% endif %}
+<form class="actions" method="get">
+  <label for="h">Outlook for the next</label>
+  <select name="hours" id="h" onchange="this.form.submit()">{% for c in horizons %}<option value="{{ c }}"{% if c == horizon %} selected{% endif %}>{{ c }} hours</option>{% endfor %}</select>
+  <button type="button" onclick="window.print()">Print or save as PDF</button>
+  <a href="/dashboard/">Back to dashboard</a>
+</form>
+<h1>Hotspot outlook: next {{ horizon }} hours</h1>
+<div class="meta">Generated {{ now|date:"Y-m-d H:i" }} UTC from the last {{ lookback }} days ({{ total }} incidents).</div>
+<div class="note"><strong>How to read this.</strong> This is a statistical baseline built from past incident counts, their time of day and recent trend. It shows where reports are <em>likely to be busiest</em> so units can be positioned; it does not predict individual crimes and it is only as good as the records behind it. Regions with fewer than 10 recent incidents are marked low confidence.</div>
+{% if rows %}
+<table>
+<tr><th>#</th><th>Region</th><th>Outlook</th><th>Expected incidents</th><th></th><th>Last {{ lookback }} days</th><th>Trend</th><th>Busiest hours</th></tr>
+{% for r in rows %}
+<tr>
+  <td class="n">{{ forloop.counter }}</td>
+  <td>{{ r.region|region_name }}</td>
+  <td><span class="lv {{ r.level }}">{{ r.level|title }}</span>{% if r.confidence == 'low' %}<div class="lowconf">low confidence</div>{% endif %}</td>
+  <td class="n">{{ r.expected|floatformat:2 }}</td>
+  <td style="width:110px"><div class="bar" style="width: {% widthratio r.expected rows.0.expected 100 %}%"></div></td>
+  <td class="n">{{ r.count }}</td>
+  <td>{% if r.trend == 'rising' %}▲ rising{% elif r.trend == 'falling' %}▼ falling{% else %}– steady{% endif %}</td>
+  <td>{{ r.peak_label|default:"-" }}</td>
+</tr>
+{% endfor %}
+</table>
+{% else %}<p>No incidents in the last {{ lookback }} days, so there is nothing to base an outlook on.</p>{% endif %}
+<p class="meta">Viewing this page is recorded in the audit trail.</p>
+</body>
+</html>

@@ -1,0 +1,17 @@
+# Lower bounds only: pin exact versions (pip freeze) once you have a tested build.
+Django>=4.2,<5.0
+djangorestframework>=3.14
+channels>=4.0
+daphne>=4.0
+django-auditlog>=3.0        # LogEntry.Action.ACCESS requires 3.x
+opencv-python-headless>=4.8
+numpy>=1.24
+Pillow>=10.0            # cleans citizen photos (removes hidden location data)
+python-dotenv>=1.0          # loads .env
+Faker>=20.0                 # seed_demo_data only
+psycopg2-binary>=2.9        # PostgreSQL driver
+whitenoise>=6.5             # serves /static/ when DEBUG is off (hosted deployments)
+
+# Optional - required when REDIS_URL is set (shared cache, throttles, live alerts)
+redis>=5.0
+channels-redis>=4.1

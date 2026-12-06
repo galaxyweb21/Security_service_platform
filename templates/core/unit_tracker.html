@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>My unit · Share position · Ghana Security Platform</title>
+<style>
+  :root { --bg:#eef2f6; --card:#fff; --text:#0f1b26; --muted:#5b6c7d; --line:#d7dfe8; --green:#006b3f; --red:#ce1126; --blue:#1b5fa7; --ok:#0b4a2c; --okbg:#e6f4ec; --errbg:#fdecee; --err:#8a1020; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b1117; --card:#121b24; --text:#e8eef4; --muted:#9db0c2; --line:#26323f; --blue:#6aaef2; --ok:#bfe8d0; --okbg:#12301f; --errbg:#3a1a1f; --err:#ffb4bd; } }
+  * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .stripe { height:6px; background:linear-gradient(90deg,var(--red) 33.3%,#fcd116 33.3% 66.6%,var(--green) 66.6%); }
+  main { max-width:520px; margin:0 auto; padding:18px 16px 40px; } .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; }
+  h1 { font-size:22px; margin:0 0 6px; } .sub { color:var(--muted); margin:0 0 16px; font-size:15px; }
+  label { display:block; font-weight:600; font-size:14px; margin:14px 0 6px; }
+  select { width:100%; padding:13px; font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:10px; }
+  .btn { display:block; width:100%; margin-top:16px; border:0; border-radius:12px; padding:16px; font:inherit; font-weight:700; font-size:18px; color:#fff; background:var(--green); cursor:pointer; }
+  .btn.stop { background:var(--red); } .btn[disabled] { opacity:.5; }
+  .state { margin-top:16px; border-radius:12px; padding:12px 14px; background:var(--bg); border:1px solid var(--line); font-size:15px; }
+  .state.on { background:var(--okbg); color:var(--ok); border-color:transparent; } .state.err { background:var(--errbg); color:var(--err); border-color:transparent; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:10px 0 0; font-size:14px; } dt { color:var(--muted); } dd { margin:0; font-variant-numeric:tabular-nums; }
+  .job { margin-top:16px; border:2px solid var(--blue); border-radius:14px; padding:14px; } .job h2 { margin:0 0 4px; font-size:18px; }
+  .job .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; } .job .row a, .job .row button { flex:1 1 140px; text-align:center; padding:13px; border-radius:10px; border:0; font:inherit; font-weight:700; font-size:16px; color:#fff; background:var(--green); text-decoration:none; cursor:pointer; }
+  .job .row .alt { background:var(--blue); } .job .row .no { background:#6b7886; }
+  .hint { font-size:13px; color:var(--muted); margin-top:14px; } a { color:var(--blue); }
+</style>
+</head>
+<body>
+<div class="stripe"></div>
+<main>
+<div class="card">
+  <h1>My unit</h1>
+  <p class="sub"><strong>Share my unit's position.</strong> While this is on, dispatchers see your unit moving on the live map and use your real position for directions and dispatch.</p>
+  <form id="csrf">{% csrf_token %}</form>
+  <label for="unit">Unit</label>
+  <select id="unit">{% for u in units %}<option value="{{ u.pk }}" data-code="{{ u.code }}">{{ u.name }} ({{ u.code }})</option>{% endfor %}</select>
+  <button class="btn" id="go" type="button">Start sharing</button>
+  <div class="state" id="state" role="status" aria-live="polite">Not sharing. Your position is not being sent.</div>
+  <dl id="info" hidden>
+    <dt>Last sent</dt><dd id="last">-</dd><dt>GPS accuracy</dt><dd id="acc">-</dd><dt>Sent so far</dt><dd id="count">0</dd>
+  </dl>
+  <div class="job" id="job" hidden aria-live="polite"></div>
+  <div class="job" id="check" hidden aria-live="polite"></div>
+  <p class="hint">Keep this page open and the screen on (it asks the phone to stay awake). Press Stop when you go off duty: your position is deleted at once. A position that stops arriving is ignored after 5 minutes. Needs location permission and a secure (https) address; on the computer running the server, http://localhost works too.</p>
+  <p class="hint"><a href="/dashboard/">Back to dashboard</a></p>
+</div>
+</main>
+<script src="/static/core/session_guard.js"></script>
+<script src="/static/core/field_queue.js"></script>
+<script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/unit/sw.js', { scope: '/unit/' }).catch(function () {}); }</script>
+<script>
+(function () {
+  var SEND_EVERY_MS = 10000;
+  var go = document.getElementById('go'), state = document.getElementById('state'), sel = document.getElementById('unit'),
+      info = document.getElementById('info'), last = document.getElementById('last'), acc = document.getElementById('acc'), count = document.getElementById('count');
+  var token = document.querySelector('#csrf input[name=csrfmiddlewaretoken]').value;
+  var watchId = null, sent = 0, wake = null, unitId = null;
+
+  function setState(text, cls) { state.textContent = text; state.className = 'state' + (cls ? ' ' + cls : ''); }
+  function post(path, body) {
+    return fetch('/api/units/' + unitId + '/' + path + '/', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': token },
+      body: JSON.stringify(body || {})
+    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { ok: r.ok, status: r.status, body: b }; }); });
+  }
+  var lastFix = null, timer = null;
+  function sendFix() {
+    if (!lastFix) return;
+    var c = lastFix;
+    post('position', { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, speed: c.speed, heading: c.heading })
+      .then(function (res) {
+        if (res.ok && res.body.stored !== false) {
+          sent += 1; count.textContent = String(sent);
+          last.textContent = new Date().toLocaleTimeString(); acc.textContent = Math.round(c.accuracy) + ' m';
+          setState('Sharing live position for ' + sel.options[sel.selectedIndex].text + '.', 'on');
+        } else if (!res.ok) {
+          setState((res.body && res.body.detail) || 'The server refused this position.', 'err');
+        }
+      }).catch(function () { setState('No connection. Will keep trying.', 'err'); });
+  }
+  // Browsers only call back when the position CHANGES, so a parked unit would go silent and be
+  // treated as stale after 5 minutes. We therefore re-send the latest known position every 10 s.
+  function onFix(p) {
+    var first = lastFix === null;
+    lastFix = p.coords;
+    if (first) sendFix();
+  }
+  function onError(e) {
+    var msg = { 1: 'Location permission was refused. Allow location for this site in your browser settings.',
+                2: 'Your position is not available right now. Move to open sky.', 3: 'Timed out waiting for GPS.' }[e.code] || 'Location error.';
+    setState(msg, 'err');
+  }
+  function start() {
+    if (!navigator.geolocation) { setState('This browser cannot share location.', 'err'); return; }
+    unitId = sel.value; sel.disabled = true; sent = 0; count.textContent = '0'; info.hidden = false;
+    lastFix = null;
+    watchId = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    timer = setInterval(sendFix, SEND_EVERY_MS);
+    if (navigator.wakeLock) { navigator.wakeLock.request('screen').then(function (l) { wake = l; }).catch(function () {}); }
+    go.textContent = 'Stop sharing'; go.className = 'btn stop'; setState('Waiting for a GPS fix…');
+  }
+  function stop() {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    if (timer) { clearInterval(timer); timer = null; }
+    lastFix = null;
+    if (wake) { wake.release().catch(function () {}); wake = null; }
+    post('position-stop').then(function () { setState('Stopped. Your position has been deleted from the server.'); })
+                         .catch(function () { setState('Stopped here, but could not reach the server. It will be ignored after 5 minutes.', 'err'); });
+    sel.disabled = false; go.textContent = 'Start sharing'; go.className = 'btn'; info.hidden = true;
+  }
+
+  // ---- my assignment: what the dispatcher sent this unit to, with one-tap status updates ----
+  var job = document.getElementById('job'), jobTimer = null;
+  var LABEL = { EN_ROUTE: 'I am on my way', ON_SCENE: 'I have arrived', CLEARED: 'Finished: unit clear', CANCELLED: 'Stand down (cancelled)' };
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  function sendAdvance(id, status, at) {
+    var body = { status: status }; if (at) body.happened_at = at;
+    return fetch('/api/responses/' + id + '/advance/', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': token }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { ok: r.ok, status: r.status, body: b }; }); });
+  }
+  function advance(id, status) {
+    if (status === 'CANCELLED' && !confirm('Mark this assignment as cancelled?')) return;
+    if (navigator.onLine === false) return keepForLater(id, status);
+    sendAdvance(id, status).then(
+      function (res) { if (!res.ok) setState((res.body && res.body.detail) || 'Could not update.', 'err'); loadJob(); },
+      function () { keepForLater(id, status); });         // only a failed network call lands here
+  }
+  function keepForLater(id, status) {
+    var r = gspFieldQueue.add(id, status);
+    setState(r.added ? 'No signal. Saved on this phone with the time you tapped: it will be sent when the connection returns.'
+                     : 'Not saved: ' + r.reason + '.', r.added ? '' : 'err');
+    drawJob(lastRows);
+  }
+  var flushing = false;
+  function flushQueue() {
+    if (flushing || !gspFieldQueue.list().length || navigator.onLine === false) return;
+    flushing = true;
+    gspFieldQueue.flush(function (item) {
+      return gspFieldQueue.kindOf(item) === 'check' ? sendCheck(item.id, checkBody(item), item.at) : sendAdvance(item.id, item.status, item.at);
+    }).then(function (rep) {
+      flushing = false;
+      if (rep.dropped.length) setState(droppedText(rep.dropped), 'err');
+      else if (rep.sent) setState('Sent ' + rep.sent + ' update(s) that were waiting.');
+      loadJob(); loadChecks();
+    });
+  }
+  function droppedText(dropped) {
+    var parts = ['The server did not accept ' + dropped.length + ' saved update(s): the dispatcher may already have changed that assignment or check.'];
+    dropped.forEach(function (d) {                     // never lose what the officer wrote: show it so it can be said by radio or phone
+      if (d.item.note && gspFieldQueue.kindOf(d.item) === 'check') parts.push('Your report was: "' + d.item.note + '"');
+    });
+    return parts.join(' ');
+  }
+  window.addEventListener('online', flushQueue);
+  var lastRows = [];
+  function drawJob(rows) {
+    lastRows = rows || [];
+    var waiting = gspFieldQueue.list().filter(function (w) { return gspFieldQueue.kindOf(w) === 'response'; });
+    var code = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].getAttribute('data-code') : null;
+    var mine = (rows || []).filter(function (r) { return r.unit_code === code; });
+    if (!mine.length) { job.hidden = true; job.textContent = ''; return; }
+    job.hidden = false; job.textContent = '';
+    mine.forEach(function (r) {
+      var box = document.createElement('div');
+      var hasPos = r.incident_lat != null && r.incident_lon != null;
+      box.innerHTML = '<h2>Assignment: ' + esc(String(r.incident_type || '').replace(/_/g, ' ')) + '</h2>' +
+        '<div>' + esc(r.location || 'Location not described') + '</div>' +
+        '<div class="hint" style="margin-top:4px">' + esc(r.status_label) + (r.warning ? ' · ' + esc(r.warning) : '') + ' · incident #' + esc(r.incident) + '</div>';
+      var row = document.createElement('div'); row.className = 'row';
+      if (hasPos) {
+        var a = document.createElement('a'); a.className = 'alt'; a.textContent = 'Directions'; a.rel = 'noopener noreferrer'; a.target = '_blank';
+        a.href = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(r.incident_lat + ',' + r.incident_lon) + '&travelmode=driving';
+        row.appendChild(a);
+      }
+      var held = waiting.filter(function (w) { return w.id === r.id; });
+      if (held.length) {
+        var h = document.createElement('div'); h.className = 'hint'; h.style.color = '#e6a700';
+        h.textContent = 'Waiting to send: ' + held.map(function (w) { return LABEL[w.status] || w.status; }).join(', ') + ' (saved ' + new Date(held[held.length - 1].at).toLocaleTimeString() + ')';
+        box.appendChild(h);
+      }
+      (held.length ? [] : (r.next || [])).forEach(function (st) {
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = LABEL[st] || st;
+        if (st === 'CANCELLED') b.className = 'no';
+        b.addEventListener('click', function () { advance(r.id, st); });
+        row.appendChild(b);
+      });
+      box.appendChild(row); job.appendChild(box);
+    });
+  }
+  function loadJob() {
+    fetch('/api/responses/?active=1', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d) drawJob(d.results || d); }).catch(function () {});
+  }
+  sel.addEventListener('change', loadJob);
+  loadJob(); jobTimer = setInterval(function () { flushQueue(); loadJob(); }, 15000); flushQueue();
+
+  // ---- a check: a dispatcher sent this unit to look at something nobody has confirmed yet ----
+  var checkBox = document.getElementById('check');
+  var CLABEL = { EN_ROUTE: 'I am on my way', AT_PLACE: 'I am at the place', CANCELLED: 'Stand down (cancelled)' };
+  function checkBody(item) {
+    var b = { status: item.status }; if (item.outcome) b.outcome = item.outcome; if (item.note) b.note = item.note; return b;
+  }
+  function sendCheck(id, body, at) {
+    body = Object.assign({}, body); if (at) body.happened_at = at;
+    return fetch('/api/check-requests/' + id + '/advance/', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': token }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) {
+        // A saved update that reached the server before the signal dropped comes back as "Already ...": that is success, not a refusal.
+        var already = r.status === 409 && at && /^Already /.test((b && b.error) || '');
+        return { ok: r.ok || already, status: r.status, body: b };
+      }); });
+  }
+  // What can the officer do next, counting taps still waiting on this phone? Mirrors check_rules.TRANSITIONS.
+  var CNEXT = { SENT: ['EN_ROUTE', 'CANCELLED'], EN_ROUTE: ['AT_PLACE', 'CANCELLED'], AT_PLACE: ['REPORTED', 'CANCELLED'], REPORTED: [], CANCELLED: [] };
+  function heldChecks(id) { return gspFieldQueue.list().filter(function (w) { return gspFieldQueue.kindOf(w) === 'check' && w.id === id; }); }
+  function saveCheckForLater(r, status, extra) {
+    var res = gspFieldQueue.add(r.id, status, null, Object.assign({ kind: 'check' }, extra || {}));
+    setState(res.added ? 'No signal. Saved on this phone with the time you tapped: it will be sent when the connection returns.' : 'Not saved: ' + res.reason + '.', res.added ? '' : 'err');
+    reporting = null; drawChecks(lastChecks);
+    return res.added;
+  }
+  // Try to send now; only a failed network call (or being offline) saves it for later. A refusal from the server is shown, not queued.
+  function tapCheck(r, status, extra) {
+    var body = Object.assign({ status: status }, extra || {});
+    if (navigator.onLine === false) return Promise.resolve(saveCheckForLater(r, status, extra) ? 'saved' : false);
+    return sendCheck(r.id, body).then(function (res) {
+      if (!res.ok) { setState((res.body && res.body.error) || 'Could not update.', 'err'); return false; }
+      reporting = null; loadChecks(); return 'sent';
+    }, function () { return saveCheckForLater(r, status, extra) ? 'saved' : false; });
+  }
+  var lastChecks = [];
+  var reporting = null;                       // check id whose report form is open, so a refresh does not wipe what is being typed
+  function drawChecks(rows) {
+    lastChecks = rows || [];
+    var code = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].getAttribute('data-code') : null;
+    var mine = (rows || []).filter(function (r) { return r.unit_code === code; });
+    if (reporting !== null && checkBox.querySelector('textarea')) return;
+    if (!mine.length) { checkBox.hidden = true; checkBox.textContent = ''; return; }
+    checkBox.hidden = false; checkBox.textContent = '';
+    mine.forEach(function (r) {
+      var box = document.createElement('div');
+      box.innerHTML = '<h2>Please check</h2><div>' + esc(r.place) + '</div>' + (r.note ? '<div class="hint" style="margin-top:4px">Instruction: ' + esc(r.note) + '</div>' : '') +
+        '<div class="hint" style="margin-top:4px">' + esc(r.status_label) + ' · look and report back. This is not yet an incident.</div>';
+      var held = heldChecks(r.id);
+      if (held.length) {
+        var h = document.createElement('div'); h.className = 'hint'; h.style.color = '#e6a700';
+        h.textContent = 'Waiting to send: ' + held.map(function (w) { return CLABEL[w.status] || (w.status === 'REPORTED' ? 'Your report' : w.status); }).join(', ') + ' (saved ' + new Date(held[held.length - 1].at).toLocaleTimeString() + ')';
+        box.appendChild(h);
+      }
+      var shown = held.length ? held[held.length - 1].status : r.status;       // carry on from the last tap, even if it has not been sent yet
+      var row = document.createElement('div'); row.className = 'row';
+      if (r.lat != null) {
+        var a = document.createElement('a'); a.className = 'alt'; a.textContent = 'Directions'; a.rel = 'noopener noreferrer'; a.target = '_blank';
+        a.href = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(r.lat + ',' + r.lon) + '&travelmode=driving'; row.appendChild(a);
+      }
+      (CNEXT[shown] || []).forEach(function (st) {
+        var b = document.createElement('button'); b.type = 'button';
+        if (st === 'REPORTED') { b.textContent = 'Report what I found'; b.addEventListener('click', function () { openReport(box, r); }); }
+        else { b.textContent = CLABEL[st] || st; if (st === 'CANCELLED') b.className = 'no';
+          b.addEventListener('click', function () { if (st === 'CANCELLED' && !confirm('Stand down from this check?')) return;
+            tapCheck(r, st, st === 'CANCELLED' ? { note: 'Stood down by the unit' } : {}); }); }
+        row.appendChild(b);
+      });
+      box.appendChild(row); checkBox.appendChild(box);
+    });
+  }
+  function openReport(box, r) {
+    reporting = r.id;
+    var f = document.createElement('div');
+    f.innerHTML = '<label>What did you find?</label><select id="co"><option value="REAL">Real: needs an incident</option><option value="FALSE_ALARM">False alarm</option><option value="UNCLEAR">Could not tell</option></select>' +
+      '<label>Say what you saw</label><textarea id="cn" rows="3" maxlength="300" style="width:100%;font:inherit;padding:8px"></textarea>';
+    var send = document.createElement('button'); send.type = 'button'; send.className = 'btn'; send.textContent = 'Send report';
+    send.addEventListener('click', function () {
+      var outcome = document.getElementById('co').value, note = document.getElementById('cn').value.trim();
+      if (note.length < 10) { setState('Write what you saw (at least 10 characters).', 'err'); return; }   // same rule as the server: a report must not fail after the signal is back
+      tapCheck(r, 'REPORTED', { outcome: outcome, note: note }).then(function (how) { if (how === 'sent') setState('Report sent. Thank you.'); });
+    });
+    f.appendChild(send); box.appendChild(f);
+  }
+  function loadChecks() {
+    fetch('/api/check-requests/?open=1', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { if (d) drawChecks(d.results || d); }).catch(function () {});
+  }
+  sel.addEventListener('change', loadChecks);
+  loadChecks(); setInterval(loadChecks, 15000);
+  go.addEventListener('click', function () { if (watchId === null) start(); else stop(); });
+  document.addEventListener('visibilitychange', function () {   // the wake lock is released when the page is hidden
+    if (document.visibilityState === 'visible' && watchId !== null && navigator.wakeLock) {
+      navigator.wakeLock.request('screen').then(function (l) { wake = l; }).catch(function () {});
+    }
+  });
+})();
+</script>
+</body>
+</html>

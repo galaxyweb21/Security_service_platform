@@ -1,0 +1,2858 @@
+{% load static %}
+{% load region_names %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ghana Security Services Platform — Demo Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static 'core/guidance.js' %}"></script>
+<script src="{% static 'core/session_guard.js' %}"></script>
+<script src="{% static 'core/camera_viewer.js' %}"></script>
+
+<style>
+    :root {
+        --bg: #0f1419;
+        --panel: #1a2028;
+        --panel-alt: #232b36;
+        --border: #2d3743;
+        --text: #e6edf3;
+        --muted: #8b96a3;
+        --accent: #d4af37;
+        --danger: #e74c3c;
+        --warn: #f39c12;
+        --ok: #27ae60;
+        --info: #3498db;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+        padding: 20px;
+    }
+
+    .banner {
+        background: linear-gradient(90deg, #7f1d1d, #991b1b);
+        border: 1px solid #dc2626;
+        color: #fff;
+        padding: 12px 20px;
+        border-radius: 6px;
+        text-align: center;
+        font-weight: 600;
+        margin-bottom: 20px;
+        letter-spacing: 0.5px;
+    }
+
+    header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 24px;
+        padding-bottom: 16px;
+        border-bottom: 2px solid var(--border);
+    }
+
+    header h1 {
+        font-size: 22px;
+        color: var(--accent);
+        letter-spacing: 0.5px;
+    }
+
+    header .meta {
+        color: var(--muted);
+        font-size: 13px;
+        text-align: right;
+    }
+
+    .counters {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+        gap: 14px;
+        margin-bottom: 24px;
+    }
+
+    .counter {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 16px;
+        transition: transform 0.15s ease;
+    }
+
+    .counter:hover { transform: translateY(-2px); }
+
+    .counter .label {
+        color: var(--muted);
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        margin-bottom: 6px;
+    }
+
+    .counter .value {
+        font-size: 28px;
+        font-weight: 700;
+        color: var(--text);
+    }
+
+    .counter.danger .value { color: var(--danger); }
+    .counter.warn .value { color: var(--warn); }
+    .counter.ok .value { color: var(--ok); }
+    .counter.info .value { color: var(--info); }
+
+    .grid-2 {
+        display: grid;
+        grid-template-columns: 2fr 1fr;
+        gap: 20px;
+        margin-bottom: 20px;
+    }
+
+    .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+        margin-bottom: 20px;
+    }
+
+    @media (max-width: 1000px) {
+        .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 18px;
+    }
+
+    .panel h2 {
+        font-size: 14px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        color: var(--accent);
+        margin-bottom: 14px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .map-panel { display: flex; flex-direction: column; }
+    .gsp-place { display: flex; align-items: center; gap: 4px; white-space: nowrap; pointer-events: none;
+                 color: #e6edf3; font-size: 11px; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 6px #000; }
+    .gsp-place .dot { width: 5px; height: 5px; border-radius: 50%; background: #e6edf3; box-shadow: 0 0 3px #000; flex: none; }
+    .gsp-place.tier1 { font-size: 12px; font-weight: 700; }
+    .gsp-place.tier1 .dot { width: 7px; height: 7px; background: #f5c542; }
+    .gsp-region { transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none; text-align: center; color: #8fa3bd; font-size: 10px;
+                  letter-spacing: 0.08em; text-transform: uppercase; text-shadow: 0 0 3px #000, 0 0 3px #000; line-height: 1.15; }
+    .gsp-live { position: relative; width: 20px; height: 20px; border-radius: 50%; background: var(--c); border: 2px solid #fff;
+                box-shadow: 0 0 6px rgba(0,0,0,.7); color: #fff; font: 700 10px/16px system-ui, sans-serif; text-align: center; }
+    @media print {
+        #map, #dirPanel, .leaflet-control-container { display: none !important; }
+        .map-panel::after { content: 'The live map is not printed. Open an incident report for a printable record.'; display: block; padding: 10px 0; color: #444; }
+    }
+    #dirPanel { margin-top: 10px; padding: 10px 12px; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+    /* Flag request form: same dark look as the rest of the dashboard */
+    #frForm label { display: block; font-size: 12px; color: var(--muted); font-weight: 600; }
+    #frForm input, #frForm select, #frForm textarea {
+        width: 100%; margin-top: 4px; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--text);
+        background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; color-scheme: dark; }
+    #frForm input::placeholder, #frForm textarea::placeholder { color: var(--muted); opacity: .7; }
+    #frForm input:focus, #frForm select:focus, #frForm textarea:focus, #frForm button:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+    #frForm textarea { resize: vertical; min-height: 70px; }
+    #frForm button { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; padding: 8px 16px; border: 0; border-radius: 6px; color: #fff; background: var(--info); }
+    #frForm #frSend { background: var(--ok); }
+    #frForm button[disabled] { opacity: .45; cursor: not-allowed; }
+    #frFound { padding: 6px 10px; border-radius: 6px; background: var(--panel-alt); border: 1px dashed var(--border); }
+    #dirPanel[hidden] { display: none; }
+    /* Inline display styles (the camera viewer) must not defeat the hidden attribute. */
+    [hidden] { display: none !important; }
+    .gsp-fs:fullscreen { display: flex; align-items: center; justify-content: center; } .gsp-fs:fullscreen img { max-height: 100vh !important; height: 100%; }
+    .gsp-live.report { background: rgba(14,21,29,.85); border: 2px dashed var(--c); color: var(--c); }
+    .gsp-live.pulse::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; border: 2px solid var(--c);
+                             animation: gspPulse 1.6s ease-out infinite; }
+    @keyframes gspPulse { 0% { transform: scale(.5); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .gsp-live.pulse::after { animation: none; opacity: .5; } }
+    .gsp-region .cnt { display: block; font-size: 13px; letter-spacing: 0; }
+    /* The frame has Ghana's own shape (the script sets --ghana-ratio from the real boundary),
+       so the country fills its full width and height. */
+    :root { --ghana-ratio: 0.70; }
+    #map { width: 100%; aspect-ratio: var(--ghana-ratio); margin: 0; border-radius: 6px; background: #0e151d; }
+    /* The map's column is exactly as wide as Ghana needs, so the map fills the whole column.
+       It may be up to 72% of the page and as tall as 118% of the window (the page scrolls a little),
+       which makes Ghana noticeably larger than before; the side panels take what is left. */
+    .grid-map { grid-template-columns: min(72%, calc(118vh * var(--ghana-ratio) + 38px)) minmax(0, 1fr); }
+    @media (max-width: 1000px) { .grid-map { grid-template-columns: 1fr; } }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+    }
+
+    th {
+        text-align: left;
+        color: var(--muted);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        padding: 8px 6px;
+        border-bottom: 1px solid var(--border);
+    }
+
+    td {
+        padding: 8px 6px;
+        border-bottom: 1px solid var(--border);
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    .badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+    }
+
+    .badge.danger { background: #7f1d1d; color: #fecaca; }
+    .badge.warn { background: #78350f; color: #fde68a; }
+    .badge.ok { background: #14532d; color: #bbf7d0; }
+    .badge.info { background: #1e3a8a; color: #bfdbfe; }
+
+    .face-widget {
+        background: var(--panel-alt);
+        border: 2px dashed var(--border);
+        border-radius: 8px;
+        padding: 30px 20px;
+        text-align: center;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .face-widget:hover, .face-widget.dragover {
+        border-color: var(--accent);
+        background: #2a3441;
+    }
+
+    .face-widget .icon {
+        font-size: 40px;
+        margin-bottom: 10px;
+        color: var(--accent);
+    }
+
+    .face-widget .hint {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 6px;
+    }
+
+    #faceResult, #matchResult {
+        margin-top: 14px;
+        padding: 12px;
+        border-radius: 6px;
+        font-size: 13px;
+        display: none;
+    }
+
+    #faceResult.success { background: #14532d; color: #bbf7d0; display: block; }
+    #faceResult.error { background: #7f1d1d; color: #fecaca; display: block; }
+
+    .notice {
+        color: var(--muted);
+        font-size: 12px;
+        font-style: italic;
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px dashed var(--border);
+    }
+
+    .alert-item {
+        padding: 10px 12px;
+        border-radius: 6px;
+        margin-bottom: 8px;
+        border-left: 4px solid var(--border);
+        background: var(--panel-alt);
+        animation: slideIn 0.3s ease;
+    }
+
+    .alert-item.critical { border-left-color: var(--danger); background: #3a1e1e; }
+    .alert-item.warn     { border-left-color: var(--warn);   background: #3a2f1e; }
+    .alert-item.info     { border-left-color: var(--info);   background: #1e2a3a; }
+
+    .alert-item.replayed {
+        opacity: 0.7;
+        border-left-style: dashed;
+    }
+
+    .alert-item .alert-header {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 4px;
+    }
+
+    .alert-item .alert-title { font-weight: 600; color: var(--text); }
+    .alert-item .alert-time { color: var(--muted); font-size: 11px; }
+    .alert-item .alert-detail { color: var(--muted); font-size: 12px; }
+    .alert-item .alert-category {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 3px;
+        font-size: 10px;
+        text-transform: uppercase;
+        background: rgba(255, 255, 255, 0.1);
+        color: var(--muted);
+        margin-right: 6px;
+    }
+
+    .alert-item .alert-replay-tag {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 3px;
+        font-size: 10px;
+        text-transform: uppercase;
+        background: #3a3a3a;
+        color: #999;
+        margin-right: 6px;
+    }
+
+    .match-candidate {
+        background: var(--panel-alt);
+        border-left: 4px solid var(--warn);
+        border-radius: 6px;
+        padding: 10px 12px;
+        margin-bottom: 8px;
+        font-size: 13px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .match-candidate.high { border-left-color: var(--danger); }
+    .match-candidate.low  { border-left-color: var(--info); }
+    .match-candidate .name { font-weight: 600; }
+    .match-candidate .meta { color: var(--muted); font-size: 12px; }
+    .match-candidate .score {
+        background: var(--warn);
+        color: #000;
+        font-weight: 700;
+        padding: 3px 8px;
+        border-radius: 4px;
+        font-size: 12px;
+    }
+    .match-candidate.high .score { background: var(--danger); color: #fff; }
+    .match-candidate.low .score  { background: var(--info); color: #fff; }
+
+    @keyframes slideIn {
+        from { opacity: 0; transform: translateY(-6px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+</style>
+</head>
+<body>
+
+<div class="banner">
+    ⚠ DEMO ENVIRONMENT — SYNTHETIC DATA ONLY — NO REAL CITIZEN DATA ACCESSED
+</div>
+
+<header>
+    <h1>🛡 GHANA SECURITY SERVICES PLATFORM</h1>
+    <div class="meta">
+        <div>Prototype Dashboard{% if can_dispatch %} · <a href="/checks/" target="_blank" rel="noopener" style="color:var(--info);">Send a unit to check</a> · <a href="/reports/shift/" target="_blank" rel="noopener" style="color:var(--info);">Shift summary</a> · <a href="/reports/hotspots/" target="_blank" rel="noopener" style="color:var(--info);">Hotspot outlook</a> · <a href="/reports/performance/" target="_blank" rel="noopener" style="color:var(--info);">Response performance</a>{% endif %}{% if can_oversee %} · <a href="/reports/oversight/" target="_blank" rel="noopener" style="color:var(--info);">Oversight review</a>{% endif %}{% if can_read_cameras %} · <a href="/reports/cameras/" target="_blank" rel="noopener" style="color:var(--info);">Camera health</a> · <a href="/cameras/" target="_blank" rel="noopener" style="color:var(--info);">Cameras</a>{% endif %}{% if can_face_cases %} · <a href="/face-cases/" target="_blank" rel="noopener" style="color:var(--info);">Face cases</a>{% endif %}{% if can_track_units %} · <a href="/unit/track/" style="color:var(--info);">Share my position</a>{% endif %}</div>
+        <div>Signed in: <strong>{{ request.user.get_username }}</strong>
+            {% if role_names %}({{ role_names|join:", " }}){% endif %}
+            <form method="post" action="{% url 'rest_framework:logout' %}" style="display:inline;">
+                {% csrf_token %}
+                <button type="submit" style="background:none;border:none;color:var(--info);cursor:pointer;font-size:inherit;padding:0 0 0 8px;">Sign out</button>
+            </form>
+        </div>
+        <div>Generated: {{ generated_at|date:"Y-m-d H:i:s" }} GMT</div>
+    </div>
+</header>
+
+{# Live counters #}
+<div class="counters">
+    <div class="counter info">
+        <div class="label">Registered Persons</div>
+        <div class="value">{{ counters.persons_total }}</div>
+    </div>
+    {% if can_view_wanted %}
+    <div class="counter danger">
+        <div class="label">Wanted Persons</div>
+        <div class="value">{{ counters.persons_wanted }}</div>
+    </div>
+    {% endif %}
+    <div class="counter info">
+        <div class="label">Registered Vehicles</div>
+        <div class="value">{{ counters.vehicles_total }}</div>
+    </div>
+    {% if can_view_stolen %}
+    <div class="counter danger">
+        <div class="label">Stolen Vehicles</div>
+        <div class="value">{{ counters.vehicles_stolen }}</div>
+    </div>
+    {% endif %}
+    {% if can_decide_flags %}
+    <div class="counter">
+        <div class="label">Flag Requests Awaiting Approval</div>
+        <div class="value">{{ counters.flag_requests_pending }}</div>
+    </div>
+    {% endif %}
+    <div class="counter warn">
+        <div class="label">Total Incidents</div>
+        <div class="value">{{ counters.incidents_total }}</div>
+    </div>
+    <div class="counter warn">
+        <div class="label">Unresolved</div>
+        <div class="value">{{ counters.incidents_unresolved }}</div>
+    </div>
+    <div class="counter ok">
+        <div class="label">Last 7 Days</div>
+        <div class="value">{{ counters.incidents_recent }}</div>
+    </div>
+</div>
+
+{# Map and incident types #}
+<div class="grid-2 grid-map">
+    <div class="panel map-panel">
+        <h2>Incident Hotspot Map — Ghana</h2>
+        <div style="display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; align-items: center;">
+            <button type="button" data-map-mode="all" style="background: var(--info); color: #fff; border: none; padding: 4px 10px; border-radius: 4px; font-size: 12px; cursor: pointer;">All</button>
+            <button type="button" data-map-mode="unresolved" style="opacity: 0.5; background: var(--warn); color: #000; border: none; padding: 4px 10px; border-radius: 4px; font-size: 12px; cursor: pointer;">Unresolved</button>
+            <button type="button" data-map-mode="critical" style="opacity: 0.5; background: var(--danger); color: #fff; border: none; padding: 4px 10px; border-radius: 4px; font-size: 12px; cursor: pointer;">Critical</button>
+            {% if can_view_units %}
+            <label style="font-size: 12px; color: var(--muted); margin-left: 8px; cursor: pointer;">
+                <input type="checkbox" id="showUnits"> Show response units
+            </label>
+            {% endif %}
+            <span style="margin-left: auto; font-size: 11px; color: var(--muted);">
+                <span style="color: #27ae60;">●</span> &lt;5
+                <span style="color: #3498db;">●</span> 5+
+                <span style="color: #f39c12;">●</span> 10+
+                <span style="color: #e74c3c;">●</span> 20+
+            </span>
+        </div>
+        {% if can_view_units %}
+        <div id="unitLegend" style="display: none; font-size: 11px; color: var(--muted); margin-bottom: 6px;">
+            Units: <span style="color: #5dade2;">■</span> Police
+            <span style="color: #ec7063;">■</span> Fire (GNFS)
+            <span style="color: #58d68d;">■</span> Ambulance
+            &nbsp;· faded = busy, hollow = offline
+            <span id="unitDemoNote" style="display: none; color: var(--warn);"> · placeholder demo units</span>
+        </div>
+        {% endif %}
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; font-size:12px; color: var(--muted);">
+            <label style="display:flex; gap:4px; align-items:center; cursor:pointer;"><input type="checkbox" id="showLive" checked> Live incidents and citizen reports (<span id="liveCount">0</span>)</label>
+            <select id="jumpLive" aria-label="Jump to a live incident" style="max-width:260px; background: var(--panel-alt); color: var(--text); border:1px solid var(--border); border-radius:4px; padding:3px 6px; font-size:12px;">
+                <option value="">Jump to an incident…</option>
+            </select>
+            <span><span style="color:#e74c3c;">●</span> Critical <span style="color:#f39c12;">●</span> High <span style="color:#f1c40f;">●</span> Medium <span style="color:#3498db;">●</span> Low</span>
+            <span id="liveNote" style="color: var(--warn);"></span>
+        </div>
+        <div id="mapNote" style="display: none; font-size: 12px; color: var(--warn); margin-bottom: 6px;"></div>
+        <div id="map"></div>
+        <div id="dirPanel" hidden></div>
+        {% if can_dispatch %}
+        <div id="respPanel" style="margin-top: 12px;">
+            <h3 style="margin: 0 0 6px; font-size: 13px; letter-spacing: .05em; text-transform: uppercase;">Active responses (<span id="respCount">0</span>)</h3>
+            <div id="respList"></div>
+        </div>
+        {% endif %}
+        {% if can_read_cameras %}
+        <div id="camPanel" style="margin-top: 12px;">
+            <h3 style="margin: 0 0 6px; font-size: 13px; letter-spacing: .05em; text-transform: uppercase;">Camera alerts to review (<span id="camCount">0</span>)</h3>
+            <div style="font-size: 11px; color: var(--muted); margin-bottom: 6px;">Detections are suggestions. Nothing becomes an incident until an operator confirms it.</div>
+            <div id="camList"></div>
+        </div>
+        {% endif %}
+    </div>
+    <div class="panel">
+        <h2>Incidents by Type</h2>
+        <table>
+            <thead>
+                <tr><th>Type</th><th>Count</th></tr>
+            </thead>
+            <tbody>
+                {% for row in incidents_by_type %}
+                <tr>
+                    <td>{{ row.incident_type }}</td>
+                    <td><strong>{{ row.total }}</strong></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="2" style="color:var(--muted);">No incidents recorded.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <h2 style="margin-top:20px;">Incidents by Region</h2>
+        <table>
+            <thead>
+                <tr><th>Region</th><th>Total</th><th>Unresolved</th></tr>
+            </thead>
+            <tbody>
+                {% for row in incidents_by_region %}
+                <tr>
+                    <td>{{ row.region_name }}</td>
+                    <td>{{ row.total }}</td>
+                    <td>
+                        {% if row.unresolved %}
+                            <span class="badge warn">{{ row.unresolved }}</span>
+                        {% else %}
+                            <span class="badge ok">0</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="3" style="color:var(--muted);">No regional data.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{# Three-column: incidents, wanted persons, stolen vehicles #}
+<div class="grid-3">
+    <div class="panel">
+        <h2>Recent Incidents</h2>
+        <table>
+            <thead>
+                <tr><th>Type</th><th>Severity</th><th>Location</th>{% if can_dispatch %}<th></th>{% endif %}</tr>
+            </thead>
+            <tbody>
+                {% for incident in recent_incidents %}
+                <tr>
+                    <td>{{ incident.incident_type }}</td>
+                    <td>
+                        <span class="badge {% if incident.severity == 'CRITICAL' or incident.severity == 'HIGH' %}danger{% elif incident.severity == 'MEDIUM' %}warn{% else %}info{% endif %}">
+                            {{ incident.severity }}
+                        </span>
+                    </td>
+                    <td>{{ incident.location_description|truncatechars:30 }}</td>
+                    {% if can_dispatch %}<td><a href="/incidents/{{ incident.pk }}/report/" target="_blank" rel="noopener">Report</a> · <a href="/incidents/{{ incident.pk }}/timeline/" target="_blank" rel="noopener">Timeline</a></td>{% endif %}
+                </tr>
+                {% empty %}
+                <tr><td colspan="3" style="color:var(--muted);">No incidents.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if can_view_wanted %}
+    <div class="panel">
+        <h2>Wanted Persons</h2>
+        <table>
+            <thead>
+                <tr><th>Name</th><th>Region</th></tr>
+            </thead>
+            <tbody>
+                {% for person in wanted_persons %}
+                <tr>
+                    <td>{{ person.full_name }}</td>
+                    <td>{{ person.region|region_name }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="2" style="color:var(--muted);">None flagged.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
+    {% if can_view_stolen %}
+    <div class="panel">
+        <h2>Stolen Vehicles</h2>
+        <table>
+            <thead>
+                <tr><th>Registration</th><th>Make</th></tr>
+            </thead>
+            <tbody>
+                {% for vehicle in stolen_vehicles %}
+                <tr>
+                    <td>{{ vehicle.registration_number }}</td>
+                    <td>{{ vehicle.make }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="2" style="color:var(--muted);">None flagged.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+
+{# Face detection widget #}
+{% if can_detect_faces %}
+<div class="panel">
+    <h2>Facial Detection Demo</h2>
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
+        <div>
+            <div class="face-widget" id="dropZone">
+                <div class="icon">📷</div>
+                <div><strong>Click to upload</strong> or drag an image here</div>
+                <div class="hint">JPEG or PNG, up to 10 MB</div>
+                <input type="file" id="fileInput" accept="image/*" style="display:none;">
+            </div>
+            <div id="faceResult"></div>
+        </div>
+        <div>
+            <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">
+                This widget demonstrates <strong>face detection</strong> — the ability to
+                identify whether a human face is present in an image and its location.
+            </p>
+            <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">
+                It does <strong>NOT</strong> perform identity matching. Identity matching
+                requires authorization from the National Identification Authority (NIA)
+                and access to the biometric database.
+            </p>
+            <p style="color:var(--muted); font-size:13px;">
+                Every query is written to the <strong>audit trail</strong> with the
+                image's SHA-256 hash. The raw image is discarded and never stored.
+            </p>
+            <div class="notice">
+                Production deployment would integrate with NIA's Identity Verification
+                System Platform (IVSP) under L.I. 2523.
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endif %}
+
+{# Face matching widget #}
+{% if can_match_faces %}
+<div class="panel" style="margin-top: 20px;">
+    <h2>Facial Matching Demo (Synthetic Database)</h2>
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
+        <div>
+            <div class="face-widget" id="matchDropZone">
+                <div class="icon">🔍</div>
+                <div><strong>Click to upload</strong> or drag an image for matching</div>
+                <div class="hint">JPEG or PNG, up to 10 MB</div>
+                <input type="file" id="matchFileInput" accept="image/*" style="display:none;">
+            </div>
+            <div id="matchResult"></div>
+        </div>
+        <div>
+            <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">
+                This demonstrates <strong>face matching</strong> — the ability to compare
+                a captured image against a database of enrolled faces and return ranked
+                candidates with similarity scores.
+            </p>
+            <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">
+                The database used here contains only <strong>synthetic embeddings</strong> —
+                procedurally generated vectors that are not derived from any real face.
+            </p>
+            <p style="color:var(--muted); font-size:13px; margin-bottom:12px;">
+                In production, this endpoint would connect to NIA's Identity Verification
+                System Platform under L.I. 2523. Every query is audited with the image
+                SHA-256 hash, the operator identity, the threshold used, and the
+                candidates returned.
+            </p>
+            <p style="color:var(--danger); font-size:12px; font-weight:600;">
+                ⚠ All matches are provisional. A human investigator must verify before
+                any action is taken.
+            </p>
+        </div>
+    </div>
+</div>
+
+{% endif %}
+
+{# Dispatch advisor #}
+{% if can_dispatch %}
+<div class="panel" id="advisorPanel" style="margin-top: 20px;">
+    <h2>Dispatch Advisor</h2>
+    <p style="color: var(--muted); font-size: 12px; margin-bottom: 10px;">
+        Suggests which units to send, nearest first. Advisory only: nothing is sent to any unit, and a dispatcher decides.
+    </p>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+        <select id="advisorIncident" style="flex: 1; min-width: 260px; padding: 6px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px;">
+            <option value="">Choose an open incident...</option>
+            {% for inc in open_incidents %}
+            <option value="{{ inc.id }}">#{{ inc.id }} · {{ inc.incident_type }} · {{ inc.severity }} · {{ inc.region|region_name }} · {{ inc.location_description|truncatechars:40 }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div id="advisorOut" style="font-size: 13px; color: var(--muted);">
+        {% if open_incidents %}Pick an incident to see recommendations.{% else %}No open incidents.{% endif %}
+    </div>
+</div>
+{% endif %}
+
+{# Citizen reports #}
+{% if can_dispatch %}
+<div class="panel" id="citizenPanel" style="margin-top: 20px;">
+    <h2>
+        Citizen Reports
+        <span id="citizenCount" style="float: right; font-size: 11px; color: var(--muted); text-transform: none; letter-spacing: 0;"></span>
+    </h2>
+    <p style="color: var(--muted); font-size: 12px; margin-bottom: 10px;">
+        Unverified tips from registered citizens. Check them before acting; opening one creates an incident for dispatch.
+        Reporter contact details are shown only to roles that act on reports, and are logged.
+    </p>
+    <div id="citizenMsg" style="font-size: 12px; margin-bottom: 8px;"></div>
+    <div id="citizenList" style="font-size: 13px;">Loading...</div>
+</div>
+{% endif %}
+
+{# Officer: request a wanted / stolen flag #}
+{% if can_request_flags %}
+<div class="panel" id="flagRequestPanel" style="margin-top: 20px;">
+    <h2>Request a Wanted / Stolen Flag</h2>
+    <p style="color: var(--muted); font-size: 12px; margin-bottom: 10px;">
+        A flag changes how every officer treats a person or vehicle, so it needs a reason, a case or warrant reference and a review date,
+        and a <strong>different supervisor</strong> must approve it. Looking someone up here is recorded in the audit trail.
+    </p>
+    <form id="frForm" novalidate style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; align-items: start;">
+        <label style="font-size: 12px;">What<br>
+            <select id="frType" style="width: 100%;">
+                <option value="PERSON_WANTED">Person: wanted</option>
+                <option value="VEHICLE_STOLEN">Vehicle: stolen</option>
+                <option value="VEHICLE_WANTED">Vehicle: wanted</option>
+            </select></label>
+        <label style="font-size: 12px;">Request<br>
+            <select id="frAction" style="width: 100%;">
+                <option value="SET">Set the flag</option>
+                <option value="CLEAR">Clear the flag</option>
+            </select></label>
+        <div style="grid-column: 1 / -1;">
+            <label id="frLookupLabel" for="frLookup" style="margin-bottom: 4px;">Ghana Card number</label>
+            <div style="display: flex; gap: 8px;">
+                <input id="frLookup" autocomplete="off" placeholder="GHA-123456789-0" style="flex: 1; margin-top: 0;">
+                <button type="button" id="frFind" style="white-space: nowrap;">Find</button>
+            </div>
+            <div id="frFound" style="font-size: 12px; margin-top: 6px; color: var(--muted);">Find the person or vehicle first.</div>
+        </div>
+        <label style="font-size: 12px; grid-column: 1 / -1;">Reason (at least 20 characters)<br>
+            <textarea id="frReason" rows="3" maxlength="2000" style="width: 100%;"></textarea></label>
+        <label style="font-size: 12px;" id="frAuthWrap">Case or warrant reference<br>
+            <input id="frAuth" maxlength="100" style="width: 100%;"></label>
+        <label style="font-size: 12px;" id="frDateWrap">Review by (flag lapses on this date)<br>
+            <input id="frDate" type="date" style="width: 100%;"> <span id="frDateHint" style="color: var(--muted);"></span></label>
+        <div style="grid-column: 1 / -1;">
+            <button type="submit" id="frSend" disabled>Send for approval</button>
+            <span id="frMsg" style="font-size: 12px; margin-left: 10px;" role="status"></span>
+        </div>
+    </form>
+</div>
+{{ flag_max_days|json_script:"flagMaxDays" }}
+<script>
+(function () {
+    var $ = function (id) { return document.getElementById(id); };
+    var MAX = JSON.parse($('flagMaxDays').textContent), target = null;
+    function csrf() { var m = document.cookie.match('(?:^|; )csrftoken=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; }
+    function say(t, bad) { $('frMsg').textContent = t || ''; $('frMsg').style.color = bad ? 'var(--danger)' : 'var(--ok)'; }
+    function isPerson() { return $('frType').value === 'PERSON_WANTED'; }
+    function setting() { return $('frAction').value === 'SET'; }
+    function reset() {
+        target = null; $('frFound').textContent = 'Find the person or vehicle first.'; $('frFound').style.color = 'var(--muted)';
+        $('frSend').disabled = true;
+    }
+    function refresh() {
+        $('frLookupLabel').textContent = isPerson() ? 'Ghana Card number' : 'Vehicle registration number';
+        $('frLookup').placeholder = isPerson() ? 'GHA-123456789-0' : 'GX-1234-24';
+        $('frAuthWrap').hidden = $('frDateWrap').hidden = !setting();
+        var days = MAX[$('frType').value];
+        $('frDateHint').textContent = setting() ? '(at most ' + days + ' days ahead)' : '';
+        var d = new Date(Date.now() + Math.min(30, days) * 86400000);
+        if (setting() && !$('frDate').value) $('frDate').value = d.toISOString().slice(0, 10);
+        reset();
+    }
+    $('frType').addEventListener('change', refresh); $('frAction').addEventListener('change', refresh);
+    $('frLookup').addEventListener('input', reset);
+
+    function fetchJson(url, opts) {
+        return fetch(url, opts).then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { ok: r.ok, status: r.status, body: b }; }); });
+    }
+    $('frFind').addEventListener('click', function () {
+        var q = $('frLookup').value.trim(); reset(); say('');
+        if (!q) { $('frFound').textContent = 'Type the number first.'; return; }
+        var url = isPerson() ? '/api/persons/search_by_pin/?pin=' + encodeURIComponent(q) : '/api/vehicles/lookup/' + encodeURIComponent(q) + '/';
+        fetchJson(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } }).then(function (res) {
+            var f = $('frFound');
+            if (res.status === 403) { f.textContent = 'Your role cannot look this up here.'; f.style.color = 'var(--danger)'; return; }
+            var rec = isPerson() ? (res.body.verified && res.body.person) : (res.body.verified && res.body.vehicle);
+            if (!rec) { f.textContent = (res.body.error || res.body.message || 'Nothing found.'); f.style.color = 'var(--danger)'; return; }
+            var flagged = isPerson() ? rec.is_wanted : ($('frType').value === 'VEHICLE_STOLEN' ? rec.is_stolen : rec.is_wanted);
+            target = rec.id;
+            f.textContent = (isPerson() ? (rec.full_name || '') : (rec.registration_number + ' · ' + (rec.make || '') + ' ' + (rec.model || ''))) +
+                ' · record #' + rec.id + ' · flag currently ' + (flagged ? 'SET' : 'not set');
+            f.style.color = 'var(--text)';
+            $('frSend').disabled = false;
+        }).catch(function () { $('frFound').textContent = 'No connection.'; });
+    });
+    $('frForm').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        if (target === null) { say('Find the person or vehicle first.', true); return; }
+        var body = { flag_type: $('frType').value, action: $('frAction').value, target_id: target, reason: $('frReason').value.trim() };
+        if (setting()) {
+            body.authority_reference = $('frAuth').value.trim();
+            body.review_by = $('frDate').value ? new Date($('frDate').value + 'T23:59:00Z').toISOString() : null;
+        }
+        $('frSend').disabled = true; say('Sending…');
+        fetchJson('/api/flag-requests/', { method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': csrf() }, body: JSON.stringify(body) })
+            .then(function (res) {
+                if (res.ok) {
+                    say('Sent. It is waiting for a different supervisor to approve it. Nothing changes until then.');
+                    $('frReason').value = ''; $('frAuth').value = ''; reset();
+                } else {
+                    var e = res.body && (res.body.errors || res.body.detail || res.body);
+                    var text = Array.isArray(e) ? e.join(' ') : (typeof e === 'string' ? e : Object.keys(e || {}).map(function (k) { return [].concat(e[k]).join(' '); }).join(' '));
+                    say(text || 'Not accepted.', true); $('frSend').disabled = false;
+                }
+            }).catch(function () { say('No connection. Nothing was sent.', true); $('frSend').disabled = false; });
+    });
+    refresh();
+})();
+</script>
+{% endif %}
+
+{# Supervisor approvals #}
+{% if can_decide_flags %}
+<div class="panel" id="approvalPanel" style="margin-top: 20px;">
+    <h2>
+        Flag Approvals
+        <span id="approvalCount" style="float: right; font-size: 11px; color: var(--muted); text-transform: none; letter-spacing: 0;"></span>
+    </h2>
+    <p style="color: var(--muted); font-size: 12px; margin-bottom: 10px;">
+        Wanted and stolen flags only take effect when a supervisor other than the requester approves them.
+        You cannot decide your own requests.
+    </p>
+    <div id="approvalMsg" style="font-size: 12px; margin-bottom: 8px;"></div>
+    <div id="approvalList" style="font-size: 13px;">Loading...</div>
+</div>
+{% endif %}
+
+{# Security Events #}
+{% if can_view_security %}
+<div class="panel" style="margin-top: 20px;">
+    <h2>Security Events (Last 7 Days)</h2>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+        <div>
+            <h3 style="font-size: 13px; color: var(--muted); margin-bottom: 10px;">
+                Access Denials
+            </h3>
+            <table>
+                <thead>
+                    <tr><th>Time</th><th>Detail</th></tr>
+                </thead>
+                <tbody>
+                    {% for entry in denied_recent %}
+                    <tr>
+                        <td>{{ entry.timestamp|date:"H:i" }}</td>
+                        <td style="font-size: 12px;">{{ entry.detail|truncatechars:60 }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="2" style="color: var(--muted);">No denials recorded.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div>
+            <h3 style="font-size: 13px; color: var(--muted); margin-bottom: 10px;">
+                Failed Login Attempts
+            </h3>
+            <table>
+                <thead>
+                    <tr><th>Time</th><th>Detail</th></tr>
+                </thead>
+                <tbody>
+                    {% for entry in failed_logins_recent %}
+                    <tr>
+                        <td>{{ entry.timestamp|date:"H:i" }}</td>
+                        <td style="font-size: 12px;">{{ entry.detail|truncatechars:60 }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="2" style="color: var(--muted);">No failed logins.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+{% endif %}
+
+{# Live Alert Feed #}
+<div class="panel" style="margin-top: 20px;">
+    <h2>
+        🔴 Live Alert Feed
+        <span id="wsStatus" style="float: right; font-size: 11px; color: var(--muted); text-transform: none; letter-spacing: 0;">
+            connecting...
+        </span>
+    </h2>
+
+    <div style="display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap;">
+        {% if can_demo_alerts %}
+        <button type="button" id="demoAlertBtn"
+                style="background: var(--warn); color: #000; border: none; padding: 8px 14px; border-radius: 4px; font-weight: 600; cursor: pointer; font-size: 12px;">
+            ⚡ Trigger Demo Alert
+        </button>
+        <button type="button" id="demoIncidentBtn"
+                style="background: var(--danger); color: #fff; border: none; padding: 8px 14px; border-radius: 4px; font-weight: 600; cursor: pointer; font-size: 12px;">
+            🚨 Trigger Critical Incident
+        </button>
+        {% endif %}
+        <span id="lastAlertTime"
+              style="margin-left: auto; color: var(--muted); font-size: 11px; align-self: center;">
+            No alerts received yet
+        </span>
+    </div>
+
+    <div id="alertFeed" style="max-height: 320px; overflow-y: auto; font-size: 13px;">
+        <div id="alertPlaceholder" style="color: var(--muted); padding: 12px; text-align: center;">
+            Waiting for alerts...
+        </div>
+    </div>
+</div>
+
+{# Safe JSON embedding for the map #}
+{{ incidents_by_region|json_script:"incidents-by-region-data" }}
+{{ live_incidents|json_script:"live-incidents-data" }}
+{{ map_config|json_script:"map-config-data" }}
+
+{% if can_decide_checks %}<script src="/static/core/check_alert.js"></script>{% endif %}
+<script>
+    // ==================================================================
+    // Incident map
+    // ==================================================================
+    const regionCoords = {
+        'GA': [5.6037, -0.1870], 'AS': [6.6885, -1.6244],
+        'WR': [5.5000, -2.5000], 'ER': [6.0833, -0.2500],
+        'NR': [9.4000, -0.8500], 'VR': [6.6000, 0.4500],
+        'CR': [5.5000, -1.0000], 'UE': [10.7500, -0.7500],
+        'UW': [10.5000, -2.5000], 'BA': [7.3333, -2.3333],
+        'AH': [7.0833, -2.4833], 'BO': [7.5833, -1.6667],
+        'OT': [7.9000, 0.3000], 'NE': [10.3500, -0.5000],
+        'SA': [9.0833, -1.8167], 'WE': [6.3000, -2.8000]
+    };
+
+    const regionNames = {
+        'GA': 'Greater Accra', 'AS': 'Ashanti', 'WR': 'Western', 'ER': 'Eastern',
+        'NR': 'Northern', 'VR': 'Volta', 'CR': 'Central', 'UE': 'Upper East',
+        'UW': 'Upper West', 'BA': 'Bono', 'AH': 'Ahafo', 'BO': 'Bono East',
+        'OT': 'Oti', 'NE': 'North East', 'SA': 'Savannah', 'WE': 'Western North'
+    };
+
+    const regionData = JSON.parse(
+        document.getElementById('incidents-by-region-data').textContent
+    );
+    const mapConfig = JSON.parse(
+        document.getElementById('map-config-data').textContent
+    );
+
+    // The view is locked to Ghana. The map frame is given Ghana's own shape, and the
+    // view is fitted to the country exactly, so Ghana fills the full width and height.
+    const mapEl = document.getElementById('map');
+    let ghanaBounds = L.latLngBounds([[4.72, -3.27], [11.18, 1.22]]);     // replaced by the real extent once loaded
+    const map = L.map('map', {
+        scrollWheelZoom: true,
+        zoomSnap: 0,              // fit exactly, with no spare margin
+        zoomDelta: 0.5,
+        wheelPxPerZoomLevel: 120
+    });
+
+    function setFrameShape() {
+        const crs = map.options.crs;
+        const sw = crs.project(ghanaBounds.getSouthWest());
+        const ne = crs.project(ghanaBounds.getNorthEast());
+        const ratio = (ne.x - sw.x) / (ne.y - sw.y);                       // width / height of Ghana on the map
+        if (ratio > 0.2 && ratio < 5) document.documentElement.style.setProperty('--ghana-ratio', ratio.toFixed(4));
+    }
+
+    function fitGhana() {
+        setFrameShape();
+        map.setMaxBounds(null);
+        map.invalidateSize({ animate: false });
+        map.setMinZoom(0);
+        map.fitBounds(ghanaBounds, { animate: false, padding: [6, 6] });
+        map.setMinZoom(map.getZoom());
+        map.setMaxBounds(ghanaBounds.pad(0.02));
+        map.options.maxBoundsViscosity = 1.0;
+    }
+    fitGhana();
+    let resizeTimer = null;
+    function refitSoon() {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(fitGhana, 150);
+    }
+    // The frame's size follows the page width, so refit whenever it changes.
+    if (window.ResizeObserver) {
+        new ResizeObserver(refitSoon).observe(mapEl);
+    } else {
+        window.addEventListener('resize', refitSoon);
+    }
+    window.addEventListener('load', refitSoon);
+
+    // The site sends no Referer to other origins (Referrer-Policy: same-origin).
+    // Some tile servers refuse requests without one, so the tile images alone
+    // are allowed to send the origin.
+    const baseLayers = {};
+    const order = [];
+    mapConfig.providers.forEach(function(p) {
+        const opts = {
+            attribution: p.attribution,
+            maxZoom: p.max_zoom || 18,
+            referrerPolicy: 'strict-origin-when-cross-origin'
+        };
+        if (p.subdomains) opts.subdomains = p.subdomains;
+        const layer = L.tileLayer(p.url, opts);
+        layer._gspId = p.id;
+        baseLayers[p.label] = layer;
+        order.push(layer);
+    });
+
+    // "No map": a schematic outline of Ghana. Needs no network at all.
+    const outlineLayer = L.layerGroup([
+        L.polygon(mapConfig.outline, {
+            color: '#4b5b6e', weight: 1.5, dashArray: '5 5', fillColor: '#1f2a36', fillOpacity: 0.8,
+            interactive: false
+        })
+    ]);
+    outlineLayer._gspId = 'none';
+    baseLayers['Ghana regions only (no map tiles)'] = outlineLayer;
+    order.push(outlineLayer);
+
+    function layerById(id) {
+        return order.filter(function(l) { return l._gspId === id; })[0];
+    }
+
+    let startId = mapConfig.default;
+    try {
+        const saved = localStorage.getItem('gspBasemap2');
+        if (saved && layerById(saved)) startId = saved;
+    } catch (e) { /* storage unavailable: use the default */ }
+
+    let current = layerById(startId) || order[0];
+    current.addTo(map);
+    const layerControl = L.control.layers(baseLayers, null, { position: 'topright', collapsed: true }).addTo(map);
+
+    function showNote(text) {
+        const note = document.getElementById('mapNote');
+        if (!note) return;
+        note.textContent = text || '';
+        note.style.display = text ? 'block' : 'none';
+    }
+
+    let loaded = 0, failed = 0;
+    function watch(layer) {
+        if (!layer.on || layer._gspWatched) return;
+        layer._gspWatched = true;
+        layer.on('tileload', function() { if (layer === current) loaded += 1; });
+        layer.on('tileerror', function() {
+            if (layer !== current) return;
+            failed += 1;
+            // A provider that has delivered nothing after several failures is
+            // treated as down: move to the next one, ending at the offline outline.
+            if (loaded === 0 && failed >= 6) {
+                const next = order[order.indexOf(current) + 1] || outlineLayer;
+                if (next === current) return;
+                const from = current;
+                showNote('Map provider unavailable; switched automatically. Markers are still accurate.');
+                map.removeLayer(from);
+                next.addTo(map);
+            }
+        });
+    }
+    order.forEach(watch);
+
+    map.on('baselayerchange', function(e) {
+        current = e.layer;
+        loaded = 0; failed = 0;
+        if (typeof paintRegions === 'function') setTimeout(paintRegions, 0);
+        if (e.layer !== outlineLayer) showNote('');
+        try { localStorage.setItem('gspBasemap2', e.layer._gspId); } catch (err) { /* ignore */ }
+    });
+    if (current === outlineLayer) showNote('');
+
+    // ------------------------------------------------------------------
+    // Ghana-only view. Needs the accurate boundary installed with
+    //   python manage.py fetch_ghana_boundary
+    // Everything outside Ghana is covered by a solid mask in the map's own
+    // background colour, so neighbouring countries never show. The frame is then
+    // shaped like Ghana so the country fills its full width and height.
+    // ------------------------------------------------------------------
+    map.createPane('maskPane');
+    map.getPane('maskPane').style.zIndex = 250;          // above tiles, below regions and markers
+    map.getPane('maskPane').style.pointerEvents = 'none';
+
+    function ringsFromGeoJson(g) {
+        if (!g) return [];
+        if (g.type === 'FeatureCollection') {
+            return (g.features || []).reduce(function(a, f) { return a.concat(ringsFromGeoJson(f)); }, []);
+        }
+        if (g.type === 'Feature') return ringsFromGeoJson(g.geometry);
+        let polys = [];
+        if (g.type === 'Polygon') polys = [g.coordinates];
+        else if (g.type === 'MultiPolygon') polys = g.coordinates;
+        return polys.filter(function(p) { return p && p[0]; }).map(function(p) {
+            return p[0].map(function(pt) { return [pt[1], pt[0]]; });      // GeoJSON is [lon, lat]
+        });
+    }
+
+    if (mapConfig.boundary_url) {
+        fetch(mapConfig.boundary_url, { credentials: 'same-origin' })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(geo) {
+                const rings = ringsFromGeoJson(geo);
+                const pointCount = rings.reduce(function(n, r) { return n + r.length; }, 0);
+                // A rough outline (a few dozen points) would hide real Ghana territory: do not use it.
+                if (!rings.length || pointCount < (mapConfig.min_boundary_points || 150)) return;
+                const world = [[-85, -179], [-85, 179], [85, 179], [85, -179]];
+                const maskColour = getComputedStyle(mapEl).backgroundColor || '#0b1016';
+                // The world rectangle with Ghana cut out (even-odd fill), fully opaque.
+                L.polygon([world].concat(rings), {
+                    pane: 'maskPane', stroke: false, fillColor: maskColour, fillOpacity: 1,
+                    fillRule: 'evenodd', interactive: false
+                }).addTo(map);
+                L.polygon(rings, {
+                    pane: 'maskPane', color: '#d4af37', weight: 1.8, fill: false, interactive: false
+                }).addTo(map);
+                // The no-tiles view uses the accurate shape too.
+                outlineLayer.clearLayers();
+                outlineLayer.addLayer(L.polygon(rings, {
+                    color: '#4b5b6e', weight: 1, fillColor: '#1f2a36', fillOpacity: 1, interactive: false
+                }));
+                // Fit the frame and the view to the real extent of the country.
+                const all = [];
+                rings.forEach(function(r) { r.forEach(function(pt) { all.push(pt); }); });
+                ghanaBounds = L.latLngBounds(all);
+                fitGhana();
+                if (typeof filterLiveToGhana === 'function') filterLiveToGhana(rings);
+            })
+            .catch(function() { /* no boundary file: keep the plain Ghana-limited view */ });
+    }
+
+
+    // ------------------------------------------------------------------
+    // Towns and cities (built in: no provider or network needed)
+    // ------------------------------------------------------------------
+    map.createPane('placePane');
+    map.getPane('placePane').style.zIndex = 450;         // above the incident circles, never blocks clicks
+    map.getPane('placePane').style.pointerEvents = 'none';
+
+    function placeIcon(place) {
+        const box = document.createElement('div');
+        box.className = 'gsp-place tier' + place.tier;
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        const label = document.createElement('span');
+        label.textContent = place.name;
+        box.appendChild(dot);
+        box.appendChild(label);
+        return L.divIcon({ html: box, className: '', iconSize: null, iconAnchor: [4, 6] });
+    }
+
+    const tier1Layer = L.layerGroup();
+    const tier2Layer = L.layerGroup();
+    (mapConfig.places || []).forEach(function(place) {
+        const marker = L.marker([place.lat, place.lon], {
+            icon: placeIcon(place), pane: 'placePane', interactive: false, keyboard: false
+        });
+        (place.tier === 1 ? tier1Layer : tier2Layer).addLayer(marker);
+    });
+    // Parent group the layer control can switch on and off; tier 2 only shows when zoomed in.
+    const placesGroup = L.layerGroup([tier1Layer]).addTo(map);
+    function syncTowns() {
+        if (!map.hasLayer(placesGroup)) return;
+        const wantTier2 = map.getZoom() >= (mapConfig.tier2_zoom || 8);
+        if (wantTier2 && !placesGroup.hasLayer(tier2Layer)) placesGroup.addLayer(tier2Layer);
+        if (!wantTier2 && placesGroup.hasLayer(tier2Layer)) placesGroup.removeLayer(tier2Layer);
+    }
+    map.on('zoomend', syncTowns);
+    map.on('overlayadd', function(e) { if (e.layer === placesGroup) syncTowns(); });
+    syncTowns();
+    layerControl.addOverlay(placesGroup, 'Towns &amp; cities');
+
+    // Optional extra city labels from Esri (off by default).
+    if (mapConfig.label_overlay) {
+        const lo = mapConfig.label_overlay;
+        layerControl.addOverlay(
+            L.tileLayer(lo.url, { maxZoom: lo.max_zoom, attribution: lo.attribution, referrerPolicy: 'strict-origin-when-cross-origin' }),
+            lo.label);
+    }
+
+    // ------------------------------------------------------------------
+    // Regions: filled shapes shaded by incident count, with names.
+    // Needs `python manage.py fetch_ghana_boundary` (the region file).
+    // ------------------------------------------------------------------
+    map.createPane('regionPane');
+    map.getPane('regionPane').style.zIndex = 240;        // under the mask, so shading never spills outside the border
+    map.createPane('labelPane');
+    map.getPane('labelPane').style.zIndex = 270;
+    map.getPane('labelPane').style.pointerEvents = 'none';
+
+    function centroidOf(ring) {
+        // Area-weighted centroid of a [lat, lon] ring.
+        let a = 0, cy = 0, cx = 0;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+            const f = ring[j][1] * ring[i][0] - ring[i][1] * ring[j][0];
+            a += f;
+            cx += (ring[j][1] + ring[i][1]) * f;
+            cy += (ring[j][0] + ring[i][0]) * f;
+        }
+        if (!a) return ring[0];
+        return [cy / (3 * a), cx / (3 * a)];
+    }
+    function ringArea(ring) {
+        let a = 0;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j][1] * ring[i][0] - ring[i][1] * ring[j][0];
+        return Math.abs(a / 2);
+    }
+    function pointInRing(pt, ring) {
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+            const yi = ring[i][0], xi = ring[i][1], yj = ring[j][0], xj = ring[j][1];
+            if (((yi > pt[0]) !== (yj > pt[0])) && (pt[1] < (xj - xi) * (pt[0] - yi) / (yj - yi) + xi)) inside = !inside;
+        }
+        return inside;
+    }
+    function normName(s) {
+        return String(s || '').toLowerCase().replace(/\bregion\b/g, '').replace(/[^a-z]/g, '');
+    }
+    const codeByName = {};
+    Object.keys(regionNames).forEach(function(code) { codeByName[normName(regionNames[code])] = code; });
+
+    // Where a region's name sits when its centre would collide with a city label.
+    const LABEL_AT = { 'GA': [5.95, -0.02], 'WE': [6.6, -2.75], 'VR': [6.3, 0.75] };
+
+    function codeForFeature(feature, rings, taken) {
+        const props = feature.properties || {};
+        const byName = codeByName[normName(props.shapeName || props.name)];
+        if (byName && !taken[byName]) return byName;
+        // Name not recognised: use the region whose known centre lies inside the shape.
+        const codes = Object.keys(regionCoords);
+        for (let i = 0; i < codes.length; i++) {
+            if (taken[codes[i]]) continue;
+            if (rings.some(function(r) { return pointInRing(regionCoords[codes[i]], r); })) return codes[i];
+        }
+        return null;
+    }
+
+    function colorForCount(count) {
+        if (count >= 20) return '#e74c3c';
+        if (count >= 10) return '#f39c12';
+        if (count >= 5)  return '#3498db';
+        return '#27ae60';
+    }
+
+    let mapMode = 'all';
+    const markerLayer = L.layerGroup().addTo(map);
+    const regionShapes = {};     // region code -> { polygon, countEl }
+    let regionsReady = false;
+
+    function countFor(row) {
+        if (mapMode === 'unresolved') return row.unresolved;
+        if (mapMode === 'critical') return row.critical;
+        return row.total;
+    }
+    function rowFor(code) {
+        return regionData.filter(function(r) { return r.region === code; })[0] || null;
+    }
+
+    function regionPopup(code, row) {
+        const popup = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = regionNames[code] || code;
+        popup.appendChild(title);
+        const values = row ? [['Total', row.total], ['Unresolved', row.unresolved], ['Critical', row.critical]]
+                           : [['Total', 0], ['Unresolved', 0], ['Critical', 0]];
+        values.forEach(function(pair) {
+            popup.appendChild(document.createElement('br'));
+            popup.appendChild(document.createTextNode(pair[0] + ': ' + pair[1]));
+        });
+        return popup;
+    }
+
+    function paintRegions() {
+        Object.keys(regionShapes).forEach(function(code) {
+            const shape = regionShapes[code];
+            const row = rowFor(code);
+            const count = row ? countFor(row) : 0;
+            const colour = colorForCount(count);
+            shape.polygon.setStyle({
+                fillColor: colour, fillOpacity: count ? (current === outlineLayer ? 0.6 : 0.3) : 0,
+                color: count ? colour : '#8fa3bd', weight: count ? 1.6 : 1
+            });
+            shape.polygon.setTooltipContent((regionNames[code] || code) + ': ' + count);
+            shape.polygon.setPopupContent(regionPopup(code, row));
+            if (shape.countEl) {
+                shape.countEl.textContent = count ? String(count) : '';
+                shape.countEl.style.color = count ? colour : '';
+            }
+        });
+    }
+
+    if (mapConfig.regions_url) {
+        fetch(mapConfig.regions_url, { credentials: 'same-origin' })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(geo) {
+                if (!geo || !geo.features || !geo.features.length) return;
+                const group = L.layerGroup();
+                const taken = {};
+                geo.features.forEach(function(feature) {
+                    const rings = ringsFromGeoJson(feature);
+                    if (!rings.length) return;
+                    const code = codeForFeature(feature, rings, taken);
+                    if (!code) return;
+                    taken[code] = true;
+                    const polygon = L.polygon(rings.map(function(r) { return [r]; }), {
+                        pane: 'regionPane', color: '#8fa3bd', weight: 1, fillOpacity: 0, smoothFactor: 0.6
+                    });
+                    polygon.bindTooltip('', { sticky: true });
+                    polygon.bindPopup('');
+                    polygon.on('mouseover', function() { polygon.setStyle({ weight: 2.4 }); });
+                    polygon.on('mouseout', function() { paintRegions(); });
+                    group.addLayer(polygon);
+
+                    const biggest = rings.slice().sort(function(a, b) { return ringArea(b) - ringArea(a); })[0];
+                    const box = document.createElement('div');
+                    box.className = 'gsp-region';
+                    const nameEl = document.createElement('span');
+                    nameEl.textContent = regionNames[code] || code;
+                    const countEl = document.createElement('b');
+                    countEl.className = 'cnt';
+                    box.appendChild(nameEl);
+                    box.appendChild(countEl);
+                    group.addLayer(L.marker(LABEL_AT[code] || centroidOf(biggest), {
+                        pane: 'labelPane', interactive: false, keyboard: false,
+                        icon: L.divIcon({ html: box, className: '', iconSize: [0, 0] })
+                    }));
+                    regionShapes[code] = { polygon: polygon, countEl: countEl };
+                });
+                if (!Object.keys(regionShapes).length) return;
+                // Make sure the frame holds every region, then refit.
+                geo.features.forEach(function(f) {
+                    ringsFromGeoJson(f).forEach(function(r) { r.forEach(function(pt) { ghanaBounds.extend(pt); }); });
+                });
+                fitGhana();
+                regionsReady = true;
+                group.addTo(map);
+                layerControl.addOverlay(group, 'Regions (shaded by incidents)');
+                drawMarkers();
+            })
+            .catch(function() { /* no region file: the bubble view below is used */ });
+    }
+
+    function drawMarkers() {
+        markerLayer.clearLayers();
+        if (regionsReady) { paintRegions(); return; }
+        // Fallback without the region file: one bubble per region centre.
+        regionData.forEach(function(row) {
+            const coord = regionCoords[row.region];
+            const count = countFor(row);
+            if (!coord || !count) return;
+            const colour = colorForCount(count);
+            const name = regionNames[row.region] || row.region;
+            const marker = L.circleMarker(coord, {
+                radius: Math.max(8, Math.min(30, count * 1.5)),
+                color: colour, fillColor: colour, fillOpacity: 0.55, weight: 2
+            });
+            marker.bindTooltip(name + ': ' + count);
+            marker.bindPopup(regionPopup(row.region, row));
+            marker.addTo(markerLayer);
+        });
+    }
+
+    document.querySelectorAll('[data-map-mode]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            mapMode = btn.getAttribute('data-map-mode');
+            document.querySelectorAll('[data-map-mode]').forEach(function(b) {
+                b.style.opacity = (b === btn) ? '1' : '0.5';
+            });
+            drawMarkers();
+        });
+    });
+    drawMarkers();
+
+    // ==================================================================
+    // Live incidents: unresolved incidents with an exact position
+    // ==================================================================
+    map.createPane('livePane');
+    map.getPane('livePane').style.zIndex = 620;           // above the region shading and town names
+    const SEV_COLOUR = { CRITICAL: '#e74c3c', HIGH: '#f39c12', MEDIUM: '#f1c40f', LOW: '#3498db' };
+    const TYPE_LETTER = { FIRE: 'F', MEDICAL: 'M', ACCIDENT: 'A', CRIME: 'C', SUSPICIOUS: 'S' };
+    const liveLayer = L.layerGroup().addTo(map);
+    let liveMarkers = {};
+    let liveRows = JSON.parse(document.getElementById('live-incidents-data').textContent);
+    let liveMissing = {{ live_without_position|default:0 }};
+    let ghanaRingsForLive = null;            // set once the boundary is loaded
+
+    function ageText(iso) {
+        const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+        if (mins < 60) return mins + ' min ago';
+        if (mins < 1440) return Math.round(mins / 60) + ' h ago';
+        return Math.round(mins / 1440) + ' d ago';
+    }
+
+    function livePopup(inc) {
+        const box = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = (inc.kind === 'report' ? 'Citizen report: ' : '') + inc.incident_type + ' · ' + inc.severity;
+        box.appendChild(title);
+        [inc.location_description, (regionNames[inc.region] || inc.region) + ' region', 'Reported ' + ageText(inc.reported_at)
+        ].concat(inc.kind === 'report' ? ['Awaiting a dispatcher' + (inc.corroborations ? ' · ' + (inc.corroborations + 1) + ' people reporting' : '')] : []).forEach(function(line) {
+            box.appendChild(document.createElement('br'));
+            box.appendChild(document.createTextNode(line));
+        });
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.textContent = '➜ Directions';
+        go.style.cssText = 'margin-top: 8px; padding: 4px 10px; border: 0; border-radius: 4px; background: #1a73e8; color: #fff; cursor: pointer; font-weight: 600;';
+        go.addEventListener('click', function() {
+            openDirections({ lat: inc.latitude, lon: inc.longitude, label: inc.location_description || inc.incident_type });
+        });
+        box.appendChild(document.createElement('br'));
+        box.appendChild(go);
+        if (inc.kind !== 'report') {
+            const rep = document.createElement('a');
+            rep.href = '/incidents/' + inc.id + '/report/';
+            rep.target = '_blank';
+            rep.rel = 'noopener';
+            rep.textContent = 'Print report';
+            rep.style.cssText = 'margin-left: 10px;';
+            box.appendChild(rep);
+            const tl = document.createElement('a');
+            tl.href = '/incidents/' + inc.id + '/timeline/';
+            tl.target = '_blank';
+            tl.rel = 'noopener';
+            tl.textContent = 'Timeline';
+            tl.style.cssText = 'margin-left: 10px;';
+            box.appendChild(tl);
+        }
+        return box;
+    }
+
+    function insideGhana(inc) {
+        if (!ghanaRingsForLive) return true;                       // boundary not loaded: cannot tell
+        return ghanaRingsForLive.some(function(r) { return pointInRing([inc.latitude, inc.longitude], r); });
+    }
+
+    // Draws the live markers. Incidents whose coordinates fall outside Ghana are not plotted
+    // (their position is wrong, so a marker would mislead) and are counted instead.
+    function renderLive() {
+        const jump = document.getElementById('jumpLive');
+        const openId = (jump && jump.value) || '';
+        liveLayer.clearLayers();
+        liveMarkers = {};
+        if (jump) { while (jump.options.length > 1) jump.remove(1); }
+        let outside = 0, plotted = 0;
+        liveRows.forEach(function(inc) {
+            if (!insideGhana(inc)) { outside++; return; }
+            plotted++;
+            const colour = SEV_COLOUR[inc.severity] || '#3498db';
+            const el = document.createElement('div');
+            el.className = 'gsp-live' + (inc.kind === 'report' ? ' report' : '') + ((inc.severity === 'CRITICAL' || inc.severity === 'HIGH') ? ' pulse' : '');
+            el.style.setProperty('--c', colour);
+            el.textContent = TYPE_LETTER[inc.incident_type] || '!';
+            const marker = L.marker([inc.latitude, inc.longitude], {
+                pane: 'livePane', keyboard: true, title: inc.incident_type + ' - ' + inc.location_description,
+                icon: L.divIcon({ html: el, className: '', iconSize: [20, 20], iconAnchor: [10, 10] })
+            });
+            marker.bindPopup(function() { return livePopup(inc); });
+            marker.addTo(liveLayer);
+            liveMarkers[(inc.kind || 'incident') + inc.id] = marker;
+            if (jump) {
+                const opt = document.createElement('option');
+                opt.value = (inc.kind || 'incident') + inc.id;
+                opt.textContent = (inc.kind === 'report' ? '[report] ' : '') + inc.severity + ' ' + inc.incident_type + ' — ' + inc.location_description;
+                jump.appendChild(opt);
+            }
+        });
+        document.getElementById('liveCount').textContent = String(plotted);
+        const note = document.getElementById('liveNote');
+        if (note) {
+            const parts = [];
+            if (liveMissing) parts.push(liveMissing + ' without an exact position (counted by region only)');
+            if (outside) parts.push(outside + ' with coordinates outside Ghana (not plotted - check the data)');
+            note.textContent = parts.join(' · ');
+        }
+    }
+    // Called by the boundary loader.
+    function filterLiveToGhana(rings) { ghanaRingsForLive = rings; renderLive(); }
+    renderLive();
+    layerControl.addOverlay(liveLayer, 'Live incidents');
+
+    // Keep the layer current: refresh on incident alerts and once a minute.
+    let liveTimer = null;
+    function refreshLive() {
+        clearTimeout(liveTimer);
+        liveTimer = setTimeout(function() {
+            fetch('/api/incidents/live/', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+                .then(function(r) { return r.ok ? r.json() : null; })
+                .then(function(data) {
+                    if (!data || !data.incidents) return;
+                    liveRows = data.incidents;
+                    liveMissing = data.without_position || 0;
+                    renderLive();
+                })
+                .catch(function() { /* keep the current markers */ });
+        }, 1500);                                          // wait a moment so a burst of alerts becomes one refresh
+    }
+    window.gspRefreshLive = refreshLive;
+    if (liveRows.length || {% if can_dispatch %}true{% else %}false{% endif %}) setInterval(refreshLive, 60000);
+
+    document.getElementById('showLive').addEventListener('change', function(e) {
+        if (e.target.checked) map.addLayer(liveLayer); else map.removeLayer(liveLayer);
+    });
+    map.on('overlayadd overlayremove', function(e) {
+        if (e.layer === liveLayer) document.getElementById('showLive').checked = map.hasLayer(liveLayer);
+    });
+    const jumpEl = document.getElementById('jumpLive');
+    if (jumpEl) {
+        jumpEl.addEventListener('change', function() {
+            const marker = liveMarkers[jumpEl.value];
+            if (!marker) return;
+            if (!map.hasLayer(liveLayer)) map.addLayer(liveLayer);
+            map.setView(marker.getLatLng(), Math.max(map.getZoom(), 13));      // street level
+            marker.openPopup();
+        });
+    }
+
+    // ==================================================================
+    // Directions: from a unit, from "my location", or from a point picked on the map
+    // ==================================================================
+    const routeLayer = L.layerGroup().addTo(map);
+    const dirPanel = document.getElementById('dirPanel');
+    let dirDest = null;                 // { lat, lon, label }
+    let dirOrigin = null;               // { lat, lon, label }
+    let pickingOrigin = false;
+
+    function el(tag, text, css) {
+        const n = document.createElement(tag);
+        if (text !== undefined && text !== null) n.textContent = text;
+        if (css) n.style.cssText = css;
+        return n;
+    }
+
+    function clearRoute() {
+        routeLayer.clearLayers();
+        pickingOrigin = false;
+        mapEl.style.cursor = '';
+    }
+
+    function closeDirections() {
+        if (typeof stopLive === 'function') stopLive('');
+        if (speechOk) window.speechSynthesis.cancel();
+        clearRoute();
+        dirDest = dirOrigin = null;
+        dirPanel.hidden = true;
+        dirPanel.textContent = '';
+    }
+
+    function setOrigin(point) {
+        dirOrigin = point;
+        const sel = document.getElementById('dirFrom');
+        if (sel && point && point.key) sel.value = point.key;
+        requestRoute();
+    }
+
+    function useMyLocation() {
+        const status = document.getElementById('dirStatus');
+        if (!navigator.geolocation) { status.textContent = 'This browser cannot share your location.'; return; }
+        status.textContent = 'Finding your location…';
+        navigator.geolocation.getCurrentPosition(function(pos) {
+            setOrigin({ lat: pos.coords.latitude, lon: pos.coords.longitude, label: 'My location', key: 'me' });
+        }, function() {
+            status.textContent = 'Could not get your location. Allow location access, or choose a unit or a point on the map.';
+        }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 });
+    }
+
+    function stepList(route) {
+        const list = el('ol', null, 'margin: 8px 0 0; padding-left: 20px; max-height: 220px; overflow: auto; font-size: 12px;');
+        route.steps.forEach(function(step) {
+            const li = el('li', null, 'margin-bottom: 4px; cursor: pointer;');
+            li.appendChild(document.createTextNode(step.text));
+            if (step.distance_text) li.appendChild(el('span', '  ' + step.distance_text, 'color: var(--muted);'));
+            li.addEventListener('click', function() {
+                if (step.lat !== null && step.lat !== undefined) map.setView([step.lat, step.lon], Math.max(map.getZoom(), 16));
+                speak(step.text, true);
+            });
+            list.appendChild(li);
+        });
+        return list;
+    }
+
+    function linksRow(links) {
+        const row = el('div', null, 'margin-top: 8px; display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px;');
+        row.appendChild(el('span', 'Open in:', 'color: var(--muted);'));
+        [['google', 'Google Maps'], ['waze', 'Waze'], ['openstreetmap', 'OpenStreetMap'], ['apple', 'Apple Maps']].forEach(function(pair) {
+            if (!links[pair[0]]) return;
+            const a = el('a', pair[1]);
+            a.href = links[pair[0]];
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            row.appendChild(a);
+        });
+        return row;
+    }
+
+    function drawRoute(route) {
+        const following = liveWatch !== null;
+        clearRoute();
+        const road = route.source === 'road-routing';
+        const line = route.geometry;
+        if (line.length > 1) {
+            L.polyline(line, { color: '#fff', weight: 8, opacity: 0.9, interactive: false }).addTo(routeLayer);
+            L.polyline(line, { color: road ? '#1a73e8' : '#e67e22', weight: 5, dashArray: road ? null : '8 8', interactive: false }).addTo(routeLayer);
+            if (!following) map.fitBounds(L.latLngBounds(line), { padding: [30, 30], maxZoom: 15 });
+        }
+        L.circleMarker([dirOrigin.lat, dirOrigin.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#1a73e8', fillOpacity: 1 })
+            .bindTooltip('Start: ' + dirOrigin.label).addTo(routeLayer);
+        L.circleMarker([dirDest.lat, dirDest.lon], { radius: 9, color: '#fff', weight: 2, fillColor: '#d93025', fillOpacity: 1 })
+            .bindTooltip('Destination: ' + dirDest.label).addTo(routeLayer);
+    }
+
+    function requestRoute() {
+        const status = document.getElementById('dirStatus');
+        const result = document.getElementById('dirResult');
+        if (!dirDest || !dirOrigin) return;
+        status.textContent = 'Finding the route…';
+        result.textContent = '';
+        const qs = 'from_lat=' + dirOrigin.lat + '&from_lon=' + dirOrigin.lon + '&to_lat=' + dirDest.lat + '&to_lon=' + dirDest.lon;
+        fetch('/api/directions/?' + qs, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function(r) { return r.json().then(function(body) { return { ok: r.ok, body: body }; }); })
+            .then(function(res) {
+                if (!res.ok) { status.textContent = (res.body && (res.body.error || res.body.detail)) || 'Could not get directions.'; return; }
+                const route = res.body;
+                status.textContent = '';
+                drawRoute(route);
+                currentRoute = route;
+                if (G) {
+                    if (liveWatch !== null) guide = new G.Guide(route);      // after a reroute, follow the new route
+                    else speak(G.routeSummary(route), true);
+                }
+                result.appendChild(el('div', route.summary, 'font-size: 15px; font-weight: 700;'));
+                result.appendChild(el('div', route.note, 'color: ' + (route.source === 'road-routing' ? 'var(--muted)' : 'var(--warn)') + '; font-size: 11px; margin-top: 2px;'));
+                result.appendChild(voiceControls(route));
+                result.appendChild(stepList(route));
+                result.appendChild(linksRow(route.links || {}));
+            })
+            .catch(function() { status.textContent = 'Could not reach the server for directions.'; });
+    }
+
+    // Opens the panel for a destination. `from` (optional) pre-selects a start point.
+    function openDirections(dest, from) {
+        dirDest = dest;
+        dirOrigin = from || null;
+        clearRoute();
+        dirPanel.hidden = false;
+        dirPanel.textContent = '';
+        map.closePopup();
+
+        const head = el('div', null, 'display: flex; justify-content: space-between; align-items: baseline; gap: 8px;');
+        head.appendChild(el('strong', 'Directions to ' + dest.label));
+        const close = el('button', '×', 'background: none; border: 0; color: var(--muted); font-size: 18px; cursor: pointer;');
+        close.setAttribute('aria-label', 'Close directions');
+        close.addEventListener('click', closeDirections);
+        head.appendChild(close);
+        dirPanel.appendChild(head);
+
+        const row = el('div', null, 'margin-top: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px;');
+        row.appendChild(el('label', 'Start from', 'color: var(--muted);'));
+        const sel = el('select', null, 'flex: 1; min-width: 160px; background: var(--panel-alt); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px;');
+        sel.id = 'dirFrom';
+        [['', 'Choose a start point…'], ['me', 'My current location'], ['pick', 'A point I click on the map']].forEach(function(o) {
+            const opt = el('option', o[1]); opt.value = o[0]; sel.appendChild(opt);
+        });
+        row.appendChild(sel);
+        dirPanel.appendChild(row);
+        dirPanel.appendChild(el('div', '', 'font-size: 12px; color: var(--warn); margin-top: 6px;')).id = 'dirStatus';
+        const nowBox = el('div', '', 'display: none; margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: #1a73e8; color: #fff; font-size: 15px; font-weight: 700;');
+        nowBox.id = 'dirNow';
+        nowBox.setAttribute('aria-live', 'polite');
+        dirPanel.appendChild(nowBox);
+        dirPanel.appendChild(el('div')).id = 'dirResult';
+
+        function addUnits() {
+            const ids = Object.keys(unitsById);
+            if (!ids.length) return;
+            const group = document.createElement('optgroup');
+            group.label = 'Response units';
+            ids.map(function(id) { return unitsById[id]; })
+                .sort(function(a, b) { return (a.agency + a.name).localeCompare(b.agency + b.name); })
+                .forEach(function(u) {
+                    const opt = el('option', u.agency + ' · ' + u.name + ' (' + u.status.toLowerCase() + ')');
+                    opt.value = 'unit' + u.id;
+                    group.appendChild(opt);
+                });
+            sel.appendChild(group);
+            if (dirOrigin && dirOrigin.key) sel.value = dirOrigin.key;
+        }
+        if (typeof loadUnits === 'function') loadUnits(addUnits); else addUnits();
+
+        sel.addEventListener('change', function() {
+            clearRoute();
+            document.getElementById('dirResult').textContent = '';
+            const v = sel.value;
+            if (v === 'me') useMyLocation();
+            else if (v === 'pick') {
+                pickingOrigin = true;
+                mapEl.style.cursor = 'crosshair';
+                document.getElementById('dirStatus').textContent = 'Click the map where the journey starts.';
+            } else if (v.indexOf('unit') === 0) {
+                const u = unitsById[v.slice(4)];
+                if (u) setOrigin({ lat: u.lat, lon: u.lon, label: u.name, key: v });
+            }
+        });
+        map.off('click', onPickOrigin);
+        map.on('click', onPickOrigin);
+        if (dirOrigin) requestRoute();
+        else document.getElementById('dirStatus').textContent = 'Choose where the journey starts.';
+        dirPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+
+    function onPickOrigin(e) {
+        if (!pickingOrigin) return;
+        pickingOrigin = false;
+        mapEl.style.cursor = '';
+        const sel = document.getElementById('dirFrom');
+        if (sel) sel.value = 'pick';
+        setOrigin({ lat: e.latlng.lat, lon: e.latlng.lng, label: 'Picked point', key: 'pick' });
+    }
+
+    // ------------------------------------------------------------------
+    // Voice directions (browser speech, on the device; needs no network)
+    // ------------------------------------------------------------------
+    const G = window.GspGuidance;
+    const speechOk = !!(G && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window);
+    let voiceOn = false;
+    try { voiceOn = localStorage.getItem('gspVoice') === '1'; } catch (e) { /* storage unavailable */ }
+    let liveWatch = null;               // geolocation watch id while live guidance runs
+    let guide = null;
+    let youMarker = null;
+    let lastReroute = 0;
+    let currentRoute = null;
+
+    function pickVoice() {
+        const voices = window.speechSynthesis.getVoices() || [];
+        const rank = function(v) {
+            const l = (v.lang || '').toLowerCase();
+            if (l === 'en-gh') return 0;
+            if (l === 'en-gb' || l === 'en-ng') return 1;
+            return l.indexOf('en') === 0 ? 2 : 9;
+        };
+        return voices.slice().sort(function(a, b) { return rank(a) - rank(b); })[0] || null;
+    }
+
+    function speak(text, interrupt) {
+        if (!speechOk || !voiceOn || !text) return;
+        if (interrupt) window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        const v = pickVoice();
+        if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'en-GB'; }
+        u.rate = 0.95;
+        window.speechSynthesis.speak(u);
+    }
+
+    function setNow(text) {
+        const box = document.getElementById('dirNow');
+        if (box) { box.textContent = text || ''; box.style.display = text ? 'block' : 'none'; }
+    }
+
+    function stopLive(message) {
+        if (liveWatch !== null) navigator.geolocation.clearWatch(liveWatch);
+        liveWatch = null;
+        guide = null;
+        if (youMarker) { map.removeLayer(youMarker); youMarker = null; }
+        const btn = document.getElementById('dirLiveBtn');
+        if (btn) btn.textContent = '▶ Start live guidance';
+        if (message) setNow(message); else setNow('');
+    }
+
+    function onFix(pos) {
+        const here = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy };
+        if (!youMarker) {
+            youMarker = L.circleMarker([here.lat, here.lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1, pane: 'livePane', interactive: false }).addTo(map);
+        } else { youMarker.setLatLng([here.lat, here.lon]); }
+        if (!map.getBounds().contains([here.lat, here.lon])) map.panTo([here.lat, here.lon]);
+        if (!guide) return;
+        const result = guide.update(here);
+        result.say.forEach(function(phrase) { setNow(phrase); speak(phrase, false); });
+        if (result.arrived) { stopLive('You have arrived at the destination.'); return; }
+        if (result.offRoute && Date.now() - lastReroute > 15000 && dirDest) {
+            lastReroute = Date.now();
+            setNow('Off the route: finding a new route…');
+            speak('Recalculating', true);
+            dirOrigin = { lat: here.lat, lon: here.lon, label: 'My location', key: 'me' };
+            requestRoute();
+        }
+    }
+
+    function startLive() {
+        if (!currentRoute) return;
+        if (!navigator.geolocation) { setNow('This browser cannot share your location.'); return; }
+        guide = new G.Guide(currentRoute);
+        setNow('Waiting for your position…');
+        speak('Live guidance started', true);
+        liveWatch = navigator.geolocation.watchPosition(onFix, function() {
+            stopLive('Could not follow your position. Allow location access and try again.');
+        }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+        const btn = document.getElementById('dirLiveBtn');
+        if (btn) btn.textContent = '■ Stop live guidance';
+    }
+
+    function voiceControls(route) {
+        const bar = el('div', null, 'margin-top: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px;');
+        if (!G) return bar;
+        const label = el('label', null, 'display: flex; gap: 4px; align-items: center; cursor: pointer;');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = voiceOn && speechOk;
+        box.disabled = !speechOk;
+        box.addEventListener('change', function() {
+            voiceOn = box.checked;
+            try { localStorage.setItem('gspVoice', voiceOn ? '1' : '0'); } catch (e) { /* ignore */ }
+            if (voiceOn) speak('Voice directions on', true); else if (speechOk) window.speechSynthesis.cancel();
+        });
+        label.appendChild(box);
+        label.appendChild(document.createTextNode(speechOk ? '🔊 Voice' : '🔇 Voice not supported by this browser'));
+        bar.appendChild(label);
+
+        const read = el('button', 'Read directions aloud', 'cursor: pointer; padding: 3px 8px; font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px;');
+        read.type = 'button';
+        read.disabled = !speechOk;
+        read.addEventListener('click', function() {
+            if (!voiceOn) { voiceOn = true; box.checked = true; try { localStorage.setItem('gspVoice', '1'); } catch (e) { /* ignore */ } }
+            speak(G.routeSummary(route), true);
+            route.steps.forEach(function(step, i) { if (i > 0) speak(G.nowPhrase(step.text) + (step.distance_text ? '. Then ' + G.spokenDistance(step.distance_m) : ''), false); });
+        });
+        bar.appendChild(read);
+
+        const live = el('button', liveWatch !== null ? '■ Stop live guidance' : '▶ Start live guidance', 'cursor: pointer; padding: 3px 8px; font-size: 12px; background: #1a73e8; color: #fff; border: 0; border-radius: 4px; font-weight: 600;');
+        live.id = 'dirLiveBtn';
+        live.type = 'button';
+        live.addEventListener('click', function() {
+            if (liveWatch !== null) { stopLive(''); if (speechOk) window.speechSynthesis.cancel(); }
+            else startLive();
+        });
+        bar.appendChild(live);
+        bar.appendChild(el('div', 'For a passenger or dispatcher to follow. Drivers should not use the screen while moving: use a map app link below, or the voice prompts only.', 'flex-basis: 100%; color: var(--muted); font-size: 11px;'));
+        return bar;
+    }
+
+    // ==================================================================
+    // Active responses: which unit is going where, and how far along it is
+    // ==================================================================
+    const respPanel = document.getElementById('respPanel');
+    const canAssign = {% if can_act_citizen_reports %}true{% else %}false{% endif %};
+    const respLayer = L.layerGroup().addTo(map);
+    const RESP_COLOUR = { ASSIGNED: '#f1c40f', EN_ROUTE: '#3498db', ON_SCENE: '#2ecc71' };
+    const RESP_ACTION = { EN_ROUTE: 'En route', ON_SCENE: 'On scene', CLEARED: 'Cleared', CANCELLED: 'Cancel' };
+
+    function minutesAgo(iso) {
+        if (!iso) return '';
+        const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+        return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+    }
+
+    function postJson(url, body) {
+        return fetch(url, {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+            body: JSON.stringify(body)
+        }).then(function(r) { return r.json().catch(function() { return {}; }).then(function(b) { return { ok: r.ok, body: b }; }); });
+    }
+
+    function renderResponses(rows) {
+        if (!respPanel) return;
+        const list = document.getElementById('respList');
+        document.getElementById('respCount').textContent = String(rows.length);
+        list.textContent = '';
+        respLayer.clearLayers();
+        if (!rows.length) { list.appendChild(el('div', 'No units are currently assigned.', 'color: var(--muted); font-size: 12px;')); return; }
+        rows.forEach(function(r) {
+            const colour = RESP_COLOUR[r.status] || '#aaa';
+            const row = el('div', null, 'border: 1px solid var(--border); border-left: 4px solid ' + colour + '; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; background: var(--panel-alt); font-size: 12px;');
+            const top = el('div', null, 'display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;');
+            const title = el('strong', r.unit_name + ' → ' + r.incident_type + ' · ' + (r.location || ''), 'cursor: pointer;');
+            title.addEventListener('click', function() {
+                if (r.incident_lat !== null && r.incident_lat !== undefined) map.setView([r.incident_lat, r.incident_lon], Math.max(map.getZoom(), 13));
+            });
+            top.appendChild(title);
+            top.appendChild(el('span', r.status_label, 'color: ' + colour + '; font-weight: 700;'));
+            row.appendChild(top);
+            const since = r.status === 'ON_SCENE' ? 'on scene ' + minutesAgo(r.on_scene_at) : (r.status === 'EN_ROUTE' ? 'moving ' + minutesAgo(r.en_route_at) : 'assigned ' + minutesAgo(r.assigned_at));
+            row.appendChild(el('div', since + ' ago' + (r.note ? ' · ' + r.note : ''), 'color: var(--muted);'));
+            if (r.warning) row.appendChild(el('div', '⚠ ' + r.warning, 'color: var(--warn);'));
+            const acts = el('div', null, 'margin-top: 4px; display: flex; gap: 6px; flex-wrap: wrap;');
+            (r.next || []).forEach(function(next) {
+                const b = el('button', RESP_ACTION[next] || next, 'cursor: pointer; padding: 2px 8px; font-size: 11px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px;');
+                b.type = 'button';
+                b.addEventListener('click', function() {
+                    b.disabled = true;
+                    postJson('/api/responses/' + r.id + '/advance/', { status: next }).then(function(res) {
+                        if (!res.ok) alert((res.body && (res.body.detail || res.body.error)) || 'Could not update.');
+                        loadResponses();
+                        if (typeof unitsLoaded !== 'undefined') { unitsLoaded = false; }
+                    });
+                });
+                acts.appendChild(b);
+            });
+            if (r.unit_lat !== null && r.incident_lat !== null && r.incident_lat !== undefined) {
+                const route = el('button', 'Route', 'cursor: pointer; padding: 2px 8px; font-size: 11px; background: #1a73e8; color: #fff; border: 0; border-radius: 4px;');
+                route.type = 'button';
+                route.addEventListener('click', function() {
+                    openDirections({ lat: r.incident_lat, lon: r.incident_lon, label: r.location || r.incident_type },
+                                   { lat: r.unit_lat, lon: r.unit_lon, label: r.unit_name, key: 'unit' + r.unit_code });
+                });
+                acts.appendChild(route);
+            }
+            row.appendChild(acts);
+            list.appendChild(row);
+            if (r.unit_lat !== null && r.incident_lat !== null && r.incident_lat !== undefined) {
+                L.polyline([[r.unit_lat, r.unit_lon], [r.incident_lat, r.incident_lon]], {
+                    color: colour, weight: 3, opacity: 0.9, dashArray: r.status === 'ON_SCENE' ? null : '6 8', interactive: false
+                }).addTo(respLayer);
+            }
+        });
+    }
+
+    function loadResponses() {
+        if (!respPanel) return;
+        fetch('/api/responses/?active=1', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(data) {
+                if (!data) return;
+                renderResponses(Array.isArray(data) ? data : (data.results || []));
+            })
+            .catch(function() { /* keep what is shown */ });
+    }
+
+    if (respPanel) {
+        loadResponses();
+        setInterval(loadResponses, 30000);
+        const previousRefresh = window.gspRefreshLive;
+        window.gspRefreshLive = function() { if (previousRefresh) previousRefresh(); loadResponses(); };
+        layerControl.addOverlay(respLayer, 'Unit assignments');
+    }
+
+    // ==================================================================
+    // Camera alerts: detections wait here until an operator confirms or dismisses them
+    // ==================================================================
+    const camPanel = document.getElementById('camPanel');
+    const canReviewCams = {% if can_review_cameras %}true{% else %}false{% endif %};
+    const camLayer = L.layerGroup().addTo(map);
+    const trackLayer = L.layerGroup().addTo(map);
+    const linkLayer = L.layerGroup().addTo(map);
+
+    function renderCameraAlerts(rows) {
+        const list = document.getElementById('camList');
+        document.getElementById('camCount').textContent = String(rows.length);
+        list.textContent = '';
+        camLayer.clearLayers();
+        if (!rows.length) { list.appendChild(el('div', 'No camera alerts waiting.', 'color: var(--muted); font-size: 12px;')); return; }
+        rows.forEach(function(r) {
+            const row = el('div', null, 'border: 1px solid var(--border); border-left: 4px solid #9b59b6; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; background: var(--panel-alt); font-size: 12px;');
+            const top = el('div', null, 'display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;');
+            const title = el('strong', r.kind_label + ' · ' + r.camera_name, 'cursor: pointer;');
+            title.addEventListener('click', function() { map.setView([r.lat, r.lon], Math.max(map.getZoom(), 15)); });
+            top.appendChild(title);
+            top.appendChild(el('span', Math.round(r.confidence * 100) + '% sure', 'color: var(--muted);'));
+            row.appendChild(top);
+            row.appendChild(el('div', minutesAgo(r.detected_at) + ' ago' + (r.sightings > 1 ? ' · seen ' + r.sightings + ' times' : ''), 'color: var(--muted);'));
+            if (r.caution) row.appendChild(el('div', '⚠ ' + r.caution, 'color: var(--warn);'));
+            if (r.snapshot_ref) {
+                const a = document.createElement('a');
+                a.href = r.snapshot_ref; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Open footage';
+                a.style.cssText = 'color: var(--info); font-size: 11px;';
+                row.appendChild(a);
+            }
+            if (canReviewCams) {
+                const acts = el('div', null, 'margin-top: 4px; display: flex; gap: 6px;');
+                const yes = el('button', 'Confirm: create incident', 'cursor: pointer; padding: 2px 8px; font-size: 11px; background: var(--danger); color: #fff; border: 0; border-radius: 4px;');
+                const no = el('button', 'Dismiss', 'cursor: pointer; padding: 2px 8px; font-size: 11px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px;');
+                yes.type = 'button'; no.type = 'button';
+                yes.addEventListener('click', function() {
+                    if (!confirm('Create an incident from this camera alert? Check the footage first.')) return;
+                    yes.disabled = true;
+                    postJson('/api/camera-events/' + r.id + '/confirm/', {}).then(function(res) {
+                        if (!res.ok) alert((res.body && res.body.detail) || 'Could not confirm.');
+                        loadCameraAlerts();
+                        if (window.gspRefreshLive) window.gspRefreshLive();
+                    });
+                });
+                no.addEventListener('click', function() {
+                    const why = prompt('Why is this a false alarm? (short reason)');
+                    if (!why) return;
+                    postJson('/api/camera-events/' + r.id + '/dismiss/', { reason: why }).then(function(res) {
+                        if (!res.ok) alert((res.body && (res.body.detail || (res.body.reason || []).join(' '))) || 'Could not dismiss.');
+                        loadCameraAlerts();
+                    });
+                });
+                acts.appendChild(yes); acts.appendChild(no);
+                row.appendChild(acts);
+            }
+            list.appendChild(row);
+            L.circleMarker([r.lat, r.lon], { radius: 8, color: '#9b59b6', weight: 3, fillColor: '#9b59b6', fillOpacity: 0.35 })
+                .bindTooltip(r.kind_label + ' · ' + r.camera_name).addTo(camLayer);
+        });
+    }
+
+    function loadCameraAlerts() {
+        if (!camPanel) return;
+        fetch('/api/camera-events/?status=PENDING', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(data) { if (data) renderCameraAlerts(Array.isArray(data) ? data : (data.results || [])); })
+            .catch(function() {});
+        fetch('/api/camera-events/tracks/', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(groups) {
+                if (!groups) return;
+                trackLayer.clearLayers();
+                groups.forEach(function(g) {
+                    const pts = g.points.map(function(p) { return [p.lat, p.lon]; });
+                    L.polyline(pts, { color: '#9b59b6', weight: 3, dashArray: '2 6', interactive: false }).addTo(trackLayer);
+                    g.points.forEach(function(p, i) {
+                        L.circleMarker([p.lat, p.lon], { radius: 5, color: '#fff', weight: 1, fillColor: '#9b59b6', fillOpacity: 1 })
+                            .bindTooltip((i + 1) + '. ' + p.camera + ' · ' + p.kind).addTo(trackLayer);
+                    });
+                });
+            })
+            .catch(function() {});
+        fetch('/api/camera-events/possible-links/', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(d) {
+                if (!d) return;
+                linkLayer.clearLayers();
+                (d.chains || []).forEach(function(c) {
+                    const pts = c.points.map(function(p) { return [p.lat, p.lon]; });
+                    const colour = c.strength === 'plausible' ? '#e67e22' : '#f1c40f';
+                    L.polyline(pts, { color: colour, weight: 3, dashArray: '8 6' })
+                        .bindTooltip('Possible same movement: ' + c.label + ' on ' + c.points.length + ' cameras (' + c.strength + '). A lead only, not an identification; check the footage.', { sticky: true })
+                        .addTo(linkLayer);
+                    c.points.forEach(function(p, i) {
+                        L.circleMarker([p.lat, p.lon], { radius: 6, color: '#fff', weight: 1, fillColor: colour, fillOpacity: 1 })
+                            .bindTooltip((i + 1) + '. ' + p.name + ' · ' + new Date(p.at).toLocaleTimeString()).addTo(linkLayer);
+                    });
+                });
+            })
+            .catch(function() {});
+    }
+
+    if (camPanel) {
+        loadCameraAlerts();
+        setInterval(loadCameraAlerts, 20000);
+        const prevRefreshCam = window.gspRefreshLive;
+        window.gspRefreshLive = function() { if (prevRefreshCam) prevRefreshCam(); loadCameraAlerts(); };
+        layerControl.addOverlay(camLayer, 'Camera alerts');
+        layerControl.addOverlay(trackLayer, 'Tracked paths');
+        layerControl.addOverlay(linkLayer, 'Possible same movement (leads)');
+    }
+
+    // ==================================================================
+    // Cameras on the map: where they are, whether they are alive, and a viewer for authorised operators
+    // ==================================================================
+    if (camPanel) {
+        const camRegLayer = L.layerGroup().addTo(map);
+        const CAM_COLOURS = { online: '#2ecc71', stale: '#f1c40f', offline: '#e74c3c', never: '#e74c3c' };
+        let viewerCtl = null;
+
+        const viewer = document.createElement('div');
+        viewer.hidden = true;
+        viewer.style.cssText = 'position: fixed; inset: 0; background: rgba(0,0,0,.75); z-index: 5000; display: flex; align-items: center; justify-content: center; padding: 16px;';
+        const box = document.createElement('div');
+        box.style.cssText = 'background: var(--panel); border: 1px solid var(--border); border-radius: 10px; max-width: 860px; width: 100%; padding: 12px;';
+        const vHead = document.createElement('div');
+        vHead.style.cssText = 'display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px;';
+        const vTitle = document.createElement('strong');
+        vTitle.style.cssText = 'color: #fff;';
+        const vClose = document.createElement('button');
+        vClose.type = 'button'; vClose.textContent = 'Close';
+        vClose.style.cssText = 'cursor: pointer; padding: 4px 12px; background: var(--danger); color: #fff; border: 0; border-radius: 4px;';
+        vHead.appendChild(vTitle); vHead.appendChild(vClose);
+        const vWrap = document.createElement('div');
+        vWrap.className = 'gsp-fs'; vWrap.style.cssText = 'position: relative; background: #05090d;';
+        const vImg = document.createElement('img');
+        vImg.alt = 'Live camera view';
+        vImg.style.cssText = 'width: 100%; max-height: 70vh; object-fit: contain; background: #05090d; display: block; border-radius: 6px;';
+        const vMsg = document.createElement('div');
+        vMsg.style.cssText = 'color: var(--warn); font-size: 12px; margin-top: 6px; min-height: 16px;';
+        const vLink = document.createElement('a');
+        vLink.textContent = 'Open the camera address in a new tab (to test it)';
+        vLink.target = '_blank'; vLink.rel = 'noopener noreferrer'; vLink.hidden = true;
+        vLink.style.cssText = 'color: var(--info); font-size: 11px; display: block; margin-top: 4px;';
+        const vNote = document.createElement('div');
+        vNote.textContent = 'Shown straight from the camera to your browser. Not stored here. This view is recorded in the audit trail and closes after 5 minutes.';
+        vNote.style.cssText = 'color: var(--muted); font-size: 11px; margin-top: 4px;';
+        vWrap.appendChild(vImg);
+        const vTools = window.gspCam.tools(vWrap, function() { return vImg.getAttribute('src') ? vImg : null; }, {
+            get name() { return vTitle.textContent; }, get code() { return viewerCtl ? viewerCtl.code : null; }, csrf: getCookie('csrftoken'),
+            canCapture: function() { return !viewerCtl || viewerCtl.canCapture(); }, say: function(m) { vMsg.textContent = m; }
+        });
+        box.appendChild(vHead); box.appendChild(vWrap); box.appendChild(vMsg); box.appendChild(vLink); box.appendChild(vNote);
+        viewer.appendChild(box);
+        document.body.appendChild(viewer);
+
+        function closeViewer() {
+            vTools.stop();
+            if (viewerCtl) { viewerCtl.stop(); viewerCtl = null; }
+            vImg.removeAttribute('src');
+            vLink.hidden = true;
+            viewer.hidden = true;
+        }
+        vClose.addEventListener('click', closeViewer);
+        viewer.addEventListener('click', function(e) { if (e.target === viewer) closeViewer(); });
+        document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && !viewer.hidden) closeViewer(); });
+
+        function openViewer(cam) {
+            closeViewer();
+            vTitle.textContent = cam.name + ' (' + cam.code + ')';
+            vMsg.textContent = 'Connecting…';
+            viewer.hidden = false;
+            window.gspCam.watch(vImg, cam.code, getCookie('csrftoken'), {
+                onMessage: function(m) { vMsg.textContent = m; },
+                onStop: function() { vTools.stop(); viewer.hidden = true; viewerCtl = null; }
+            }).then(function(ctl) { if (ctl) { ctl.code = cam.code; viewerCtl = ctl; vTools.show(true); vLink.href = ctl.url; vLink.hidden = false; } });
+        }
+
+        function renderCameraRegistry(cams) {
+            camRegLayer.clearLayers();
+            cams.forEach(function(c) {
+                const colour = CAM_COLOURS[c.state] || '#aaa';
+                const icon = L.divIcon({
+                    className: '',
+                    html: '<div style="width: 22px; height: 22px; border-radius: 50%; background: #111; border: 3px solid ' + colour + '; display: flex; align-items: center; justify-content: center; font-size: 11px;">📷</div>',
+                    iconSize: [22, 22], iconAnchor: [11, 11]
+                });
+                const m = L.marker([c.lat, c.lon], { icon: icon, zIndexOffset: 400 });
+                const pop = document.createElement('div');
+                const t = document.createElement('strong'); t.textContent = c.name + (c.demo ? ' (demo)' : '');
+                pop.appendChild(t);
+                const st = document.createElement('div');
+                st.textContent = (c.state === 'never' ? 'never seen' : c.state) + (c.age !== null && c.age !== undefined ? ' · last contact ' + minutesAgo(new Date(Date.now() - c.age * 1000).toISOString()) + ' ago' : '');
+                st.style.color = colour;
+                pop.appendChild(st);
+                if (c.waiting) { const w = document.createElement('div'); w.textContent = c.waiting + ' alert(s) waiting for review'; pop.appendChild(w); }
+                if (c.viewable) {
+                    const b = document.createElement('button');
+                    b.type = 'button'; b.textContent = 'Watch live';
+                    b.style.cssText = 'margin-top: 6px; cursor: pointer; padding: 3px 10px; background: #1a73e8; color: #fff; border: 0; border-radius: 4px;';
+                    b.addEventListener('click', function() { openViewer(c); });
+                    pop.appendChild(b);
+                }
+                m.bindPopup(pop);
+                m.bindTooltip(c.name);
+                m.addTo(camRegLayer);
+            });
+        }
+
+        function loadCameraRegistry() {
+            fetch('/api/camera-registry/', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+                .then(function(r) { return r.ok ? r.json() : null; })
+                .then(function(d) { if (d) renderCameraRegistry(d.cameras || []); })
+                .catch(function() {});
+        }
+        loadCameraRegistry();
+        setInterval(loadCameraRegistry, 30000);
+        layerControl.addOverlay(camRegLayer, 'Cameras');
+    }
+
+    // ==================================================================
+    // Response units layer + dispatch advisor
+    // ==================================================================
+    const AGENCY_COLOURS = { POLICE: '#5dade2', GNFS: '#ec7063', AMBULANCE: '#58d68d' };
+    const unitLayer = L.layerGroup();
+    const dispatchLayer = L.layerGroup().addTo(map);
+    const unitsById = {};
+    let unitsLoaded = false;
+
+    const unitMarkers = {};
+    const unitTrails = {};
+
+    function unitTooltip(u) {
+        let t = u.name + ' (' + u.status.toLowerCase() + ')';
+        if (u.live) t += ' · live position' + (u.age !== null && u.age !== undefined ? ', ' + Math.round(u.age) + ' s ago' : '');
+        else t += ' · at station';
+        return t;
+    }
+
+    function applyUnits(list) {
+        list.forEach(function(u) {
+            unitsById[u.id] = u;
+            const colour = AGENCY_COLOURS[u.agency] || '#aaa';
+            const style = {
+                radius: u.live ? 8 : 5, color: u.live ? '#fff' : colour, weight: u.live ? 3 : 2, fillColor: colour,
+                fillOpacity: u.status === 'AVAILABLE' ? 0.9 : (u.status === 'BUSY' ? 0.5 : 0),
+                opacity: u.status === 'OFFLINE' ? 0.6 : 1
+            };
+            let m = unitMarkers[u.id];
+            if (!m) { m = L.circleMarker([u.lat, u.lon], style); m.bindTooltip(''); m.addTo(unitLayer); unitMarkers[u.id] = m; }
+            else { m.setLatLng([u.lat, u.lon]); m.setStyle(style); }
+            m.setTooltipContent(unitTooltip(u));
+            if (unitTrails[u.id]) { unitLayer.removeLayer(unitTrails[u.id]); delete unitTrails[u.id]; }
+            if (u.live && u.trail && u.trail.length > 1) {
+                unitTrails[u.id] = L.polyline(u.trail, { color: colour, weight: 3, opacity: 0.7, interactive: false }).addTo(unitLayer);
+            }
+            if (u.demo) {
+                const dn = document.getElementById('unitDemoNote');
+                if (dn) dn.style.display = 'inline';
+            }
+        });
+    }
+
+    function loadUnits(callback, force) {
+        if (unitsLoaded && !force) { callback(); return; }
+        fetch('/api/units/map/', { credentials: 'same-origin' })
+            .then(function(r) { return r.ok ? r.json() : { units: [] }; })
+            .then(function(data) {
+                applyUnits(data.units || []);
+                unitsLoaded = true;
+                callback();
+            })
+            .catch(function() { callback(); });
+    }
+    // Keep moving units moving: refresh every 10 s while the layer is visible.
+    setInterval(function() { if (map.hasLayer(unitLayer)) loadUnits(function() {}, true); }, 10000);
+
+    const showUnits = document.getElementById('showUnits');
+    if (showUnits) {
+        showUnits.addEventListener('change', function() {
+            const legend = document.getElementById('unitLegend');
+            if (showUnits.checked) {
+                loadUnits(function() { unitLayer.addTo(map); });
+                if (legend) legend.style.display = 'block';
+            } else {
+                map.removeLayer(unitLayer);
+                if (legend) legend.style.display = 'none';
+            }
+        });
+    }
+
+    const advisorSelect = document.getElementById('advisorIncident');
+    if (advisorSelect) {
+        const out = document.getElementById('advisorOut');
+
+        function node(tag, text, css) {
+            const n = document.createElement(tag);
+            if (text !== undefined && text !== null) n.textContent = text;
+            if (css) n.style.cssText = css;
+            return n;
+        }
+
+        function render(data) {
+            out.textContent = '';
+            dispatchLayer.clearLayers();
+            const loc = data.location || {};
+            if (loc.lat !== undefined) {
+                L.circleMarker([loc.lat, loc.lon], { radius: 9, color: '#fff', weight: 2, fillColor: '#e74c3c', fillOpacity: 0.9 })
+                    .bindTooltip('Incident').addTo(dispatchLayer);
+                map.setView([loc.lat, loc.lon], Math.max(map.getZoom(), 8));
+            }
+            (data.warnings || []).forEach(function(w) {
+                out.appendChild(node('div', '⚠ ' + w, 'color: var(--warn); margin-bottom: 4px;'));
+            });
+            const registry = data.assumptions && data.assumptions.registry;
+            if (registry) out.appendChild(node('div', 'Registry: ' + registry, 'color: var(--muted); font-size: 11px; margin-bottom: 8px;'));
+
+            (data.recommendations || []).forEach(function(rec) {
+                const box = node('div', null, 'border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; background: var(--panel-alt);');
+                box.appendChild(node('div', rec.agency_name + ' — ' + rec.role + ' — send ' + rec.units_recommended, 'font-weight: 600; margin-bottom: 4px;'));
+                rec.units.forEach(function(u, i) {
+                    const chosen = i < rec.units_recommended;
+                    box.appendChild(node('div',
+                        (chosen ? '➜ ' : '   ') + u.name + ' · ' + u.road_km_estimate + ' km · ~' + u.eta_minutes + ' min',
+                        chosen ? 'color: var(--text);' : 'color: var(--muted);'));
+                    if (chosen && loc.lat !== undefined && unitsById[u.id]) {
+                        const known = unitsById[u.id];
+                        if (canAssign && advisorSelect.value) {
+                            const assignBtn = node('button', 'Assign ' + u.name, 'margin: 2px 6px 4px 18px; padding: 2px 8px; font-size: 11px; cursor: pointer; background: #1e8449; color: #fff; border: 0; border-radius: 4px;');
+                            assignBtn.type = 'button';
+                            assignBtn.addEventListener('click', function() {
+                                assignBtn.disabled = true;
+                                postJson('/api/incidents/' + advisorSelect.value + '/assign/', { unit: u.id }).then(function(res) {
+                                    assignBtn.textContent = res.ok ? 'Assigned ✓' : ((res.body && (res.body.detail || res.body.error)) || 'Could not assign');
+                                    loadResponses();
+                                });
+                            });
+                            box.appendChild(assignBtn);
+                        }
+                        const routeBtn = node('button', 'Directions from ' + u.name, 'margin: 2px 0 4px 18px; padding: 2px 8px; font-size: 11px; cursor: pointer; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px;');
+                        routeBtn.type = 'button';
+                        routeBtn.addEventListener('click', function() {
+                            openDirections({ lat: loc.lat, lon: loc.lon, label: loc.label || 'the incident' },
+                                           { lat: known.lat, lon: known.lon, label: known.name, key: 'unit' + known.id });
+                        });
+                        box.appendChild(routeBtn);
+                        L.polyline([[loc.lat, loc.lon], [known.lat, known.lon]], {
+                            color: AGENCY_COLOURS[known.agency] || '#aaa', weight: 2, dashArray: '4 6'
+                        }).addTo(dispatchLayer);
+                    }
+                });
+                out.appendChild(box);
+            });
+            if (!(data.recommendations || []).length) out.appendChild(node('div', 'No recommendation for this incident.'));
+        }
+
+        advisorSelect.addEventListener('change', function() {
+            dispatchLayer.clearLayers();
+            if (!advisorSelect.value) { out.textContent = 'Pick an incident to see recommendations.'; return; }
+            out.textContent = 'Working...';
+            loadUnits(function() {
+                fetch('/api/incidents/' + encodeURIComponent(advisorSelect.value) + '/dispatch/', { credentials: 'same-origin' })
+                    .then(function(r) { return r.json().then(function(b) { return { ok: r.ok, body: b }; }); })
+                    .then(function(res) {
+                        if (res.ok) render(res.body);
+                        else out.textContent = (res.body && (res.body.error || res.body.detail)) || 'Could not get a recommendation.';
+                    })
+                    .catch(function() { out.textContent = 'Network error.'; });
+            });
+        });
+    }
+
+    // ==================================================================
+    // Shared helpers
+    // ==================================================================
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+
+    function escapeHtml(s) {
+        if (s == null) return '';
+        return String(s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    // ==================================================================
+    // Face detection widget
+    // ==================================================================
+    (function() {
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const resultBox = document.getElementById('faceResult');
+        if (!dropZone) return;
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', e => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]);
+        });
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files.length) uploadFile(fileInput.files[0]);
+        });
+
+        function uploadFile(file) {
+            const formData = new FormData();
+            formData.append('image', file);
+
+            resultBox.className = '';
+            resultBox.textContent = 'Processing...';
+            resultBox.style.display = 'block';
+
+            fetch('/api/face/detect/', {
+                method: 'POST',
+                body: formData,
+                headers: { 'X-CSRFToken': getCookie('csrftoken') }
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    const count = data.faces_detected;
+                    let msg = '✓ ' + count + ' face' + (count === 1 ? '' : 's') + ' detected.';
+                    if (data.image_dimensions) {
+                        msg += ' Image: ' + data.image_dimensions.width + '×' + data.image_dimensions.height + 'px.';
+                    }
+                    msg += ' Hash logged: ' + (data.image_hash || '').substring(0, 12) + '...';
+                    resultBox.className = 'success';
+                    resultBox.textContent = msg;
+                } else {
+                    resultBox.className = 'error';
+                    resultBox.textContent = '✗ ' + (data.error || data.message || 'Detection failed.');
+                }
+            })
+            .catch(err => {
+                resultBox.className = 'error';
+                resultBox.textContent = '✗ Network error: ' + err.message;
+            });
+        }
+    })();
+
+    // ==================================================================
+    // Face matching widget
+    // ==================================================================
+    (function() {
+        const dropZone = document.getElementById('matchDropZone');
+        const fileInput = document.getElementById('matchFileInput');
+        const resultBox = document.getElementById('matchResult');
+        if (!dropZone) return;
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', e => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files.length) uploadMatch(e.dataTransfer.files[0]);
+        });
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files.length) uploadMatch(fileInput.files[0]);
+        });
+
+        function uploadMatch(file) {
+            const purpose = window.prompt(
+                'Case reference or reason for this face search.\n' +
+                'It is required and is recorded in the audit trail:');
+            if (!purpose || purpose.trim().length < 8) {
+                resultBox.style.display = 'block';
+                resultBox.innerHTML = '<div style="color:var(--danger);">✗ A purpose of at least 8 characters is required.</div>';
+                return;
+            }
+            const formData = new FormData();
+            formData.append('image', file);
+            formData.append('purpose', purpose.trim());
+
+            resultBox.style.display = 'block';
+            resultBox.innerHTML = '<div style="color:var(--muted);">Processing...</div>';
+
+            fetch('/api/face/match/', {
+                method: 'POST',
+                body: formData,
+                headers: { 'X-CSRFToken': getCookie('csrftoken') }
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (!data.success) {
+                    resultBox.innerHTML = '<div style="color:var(--danger);">✗ ' +
+                        escapeHtml(data.error || 'Match failed.') + '</div>';
+                    return;
+                }
+
+                const q = data.query;
+                let html = '<div style="color:var(--muted); font-size:12px; margin-bottom:8px;">' +
+                    'Database: ' + q.database_size + ' synthetic embeddings · ' +
+                    'Threshold: ' + q.threshold + ' · ' +
+                    'Hash: ' + q.image_hash.substring(0, 12) + '...</div>';
+
+                if (data.candidates.length === 0) {
+                    html += '<div style="color:var(--muted);">No candidates above threshold.</div>';
+                } else {
+                    data.candidates.forEach(c => {
+                        const cls = c.similarity >= 0.85 ? 'high' :
+                                    c.similarity >= 0.70 ? '' : 'low';
+                        html += '<div class="match-candidate ' + cls + '">' +
+                            '<div>' +
+                                '<div class="name">' + escapeHtml(c.full_name) +
+                                    (c.is_wanted ? ' <span class="badge danger" style="font-size:10px;">WANTED</span>' : '') +
+                                '</div>' +
+                                '<div class="meta">' + escapeHtml(c.ghana_card_pin_masked) +
+                                    ' · Region: ' + escapeHtml(c.region) + '</div>' +
+                            '</div>' +
+                            '<div class="score">' + (c.similarity * 100).toFixed(1) + '%</div>' +
+                        '</div>';
+                    });
+                }
+
+                html += '<div style="color:var(--muted); font-size:11px; margin-top:8px; font-style:italic;">' +
+                    escapeHtml(data.notice) + '</div>';
+
+                resultBox.innerHTML = html;
+            })
+            .catch(err => {
+                resultBox.innerHTML = '<div style="color:var(--danger);">✗ Network error: ' +
+                    escapeHtml(err.message) + '</div>';
+            });
+        }
+    })();
+
+    // ==================================================================
+    // Live Alert Feed (WebSocket)
+    // ==================================================================
+    (function() {
+        const feed = document.getElementById('alertFeed');
+        const placeholder = document.getElementById('alertPlaceholder');
+        const status = document.getElementById('wsStatus');
+        const lastAlertTime = document.getElementById('lastAlertTime');
+        const demoBtn = document.getElementById('demoAlertBtn');
+        const demoIncidentBtn = document.getElementById('demoIncidentBtn');
+
+        const protocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+        const wsUrl = protocol + window.location.host + '/ws/alerts/';
+
+        let socket;
+        let reconnectAttempts = 0;
+        const maxReconnectDelay = 30000;
+
+        function connect() {
+            status.textContent = 'connecting...';
+            status.style.color = 'var(--muted)';
+
+            socket = new WebSocket(wsUrl);
+
+            socket.onopen = function() {
+                status.textContent = '● connected';
+                status.style.color = 'var(--ok)';
+                reconnectAttempts = 0;
+                updateButtonsState(true);
+            };
+
+            socket.onmessage = function(event) {
+                let data;
+                try { data = JSON.parse(event.data); }
+                catch (e) { console.error('Invalid JSON', e); return; }
+
+                if (data.type === 'connection_established') {
+                    console.log('WS:', data.message);
+                    return;
+                }
+                if (data.type === 'heartbeat') {
+                    console.debug('Heartbeat', data.server_time);
+                    return;
+                }
+                if (data.type === 'alert') {
+                    renderAlert(data);
+                    if (window.gspCheckAlert) window.gspCheckAlert.handle(data);   // pop-up and sound for a unit's "real" check report
+                    if (data.category === 'incident' && window.gspRefreshLive) window.gspRefreshLive();
+                }
+            };
+
+            socket.onclose = function() {
+                status.textContent = '● disconnected';
+                status.style.color = 'var(--danger)';
+                updateButtonsState(false);
+                scheduleReconnect();
+            };
+
+            socket.onerror = function(err) {
+                console.error('WebSocket error', err);
+            };
+        }
+
+        function scheduleReconnect() {
+            reconnectAttempts++;
+            const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), maxReconnectDelay);
+            status.textContent = '● reconnecting in ' + Math.round(delay / 1000) + 's...';
+            setTimeout(connect, delay);
+        }
+
+        function updateButtonsState(enabled) {
+            if (!demoBtn || !demoIncidentBtn) return;
+            demoBtn.disabled = !enabled;
+            demoIncidentBtn.disabled = !enabled;
+            demoBtn.style.opacity = enabled ? '1' : '0.5';
+            demoIncidentBtn.style.opacity = enabled ? '1' : '0.5';
+            demoBtn.style.cursor = enabled ? 'pointer' : 'not-allowed';
+            demoIncidentBtn.style.cursor = enabled ? 'pointer' : 'not-allowed';
+        }
+
+        function renderAlert(alert) {
+            if (placeholder && placeholder.parentNode) placeholder.remove();
+
+            const isReplay = alert.metadata && alert.metadata.replayed;
+
+            const div = document.createElement('div');
+            div.className = 'alert-item ' + (alert.severity || 'info');
+            if (isReplay) div.classList.add('replayed');
+
+            const time = new Date(alert.timestamp).toLocaleTimeString();
+            const replayTag = isReplay
+                ? '<span class="alert-replay-tag">REPLAY</span>'
+                : '';
+
+            div.innerHTML =
+                '<div class="alert-header">' +
+                    '<span class="alert-title">' +
+                        replayTag +
+                        '<span class="alert-category">' + escapeHtml(alert.category) + '</span>' +
+                        escapeHtml(alert.title) +
+                    '</span>' +
+                    '<span class="alert-time">' + time + '</span>' +
+                '</div>' +
+                (alert.detail ? '<div class="alert-detail">' + escapeHtml(alert.detail) + '</div>' : '');
+
+            feed.insertBefore(div, feed.firstChild);
+            lastAlertTime.textContent = 'Last alert: ' + time;
+
+            while (feed.children.length > 50) feed.removeChild(feed.lastChild);
+        }
+
+        if (demoBtn) demoBtn.addEventListener('click', function() {
+            if (!socket || socket.readyState !== WebSocket.OPEN) return;
+            socket.send(JSON.stringify({
+                action: 'trigger_demo_alert',
+                severity: 'warn',
+                title: 'Suspicious activity reported',
+                detail: 'Demo alert triggered from dashboard at ' + new Date().toLocaleTimeString(),
+            }));
+        });
+
+        if (demoIncidentBtn) demoIncidentBtn.addEventListener('click', function() {
+            if (!socket || socket.readyState !== WebSocket.OPEN) return;
+            socket.send(JSON.stringify({
+                action: 'trigger_demo_alert',
+                severity: 'critical',
+                title: 'CRITICAL: Armed robbery in progress',
+                detail: 'Demo alert — simulation only. Location: Accra Mall Area.',
+            }));
+        });
+
+        updateButtonsState(false);
+        connect();
+    })();
+</script>
+
+{% if can_decide_flags %}
+<script>
+(function() {
+    const list = document.getElementById('approvalList');
+    const msg = document.getElementById('approvalMsg');
+    const count = document.getElementById('approvalCount');
+
+    function el(tag, text, css) {
+        const n = document.createElement(tag);
+        if (text !== undefined && text !== null) n.textContent = text;
+        if (css) n.style.cssText = css;
+        return n;
+    }
+
+    function say(text, bad) {
+        msg.textContent = text || '';
+        msg.style.color = bad ? 'var(--danger)' : 'var(--ok)';
+    }
+
+    function decide(id, verb, note) {
+        return fetch('/api/flag-requests/' + id + '/' + verb + '/', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+            body: JSON.stringify({ note: note })
+        }).then(function(r) {
+            return r.json().then(function(body) { return { ok: r.ok, body: body }; });
+        });
+    }
+
+    function row(item) {
+        const box = el('div', null, 'border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 8px; background: var(--panel-alt);');
+        const verb = item.action === 'SET' ? 'SET' : 'CLEAR';
+        const target = item.target || {};
+        box.appendChild(el('div', verb + ' · ' + item.flag_type.replace('_', ' ').toLowerCase() + ' · ' + (target.label || '?'), 'font-weight: 600;'));
+        const meta = [];
+        if (target.ghana_card_pin_masked) meta.push(target.ghana_card_pin_masked);
+        if (target.make_model) meta.push(target.make_model);
+        meta.push('requested by ' + item.requested_by_username);
+        meta.push(new Date(item.requested_at).toLocaleString());
+        if (item.authority_reference) meta.push('ref ' + item.authority_reference);
+        if (item.review_by) meta.push('review by ' + new Date(item.review_by).toLocaleDateString());
+        box.appendChild(el('div', meta.join(' · '), 'color: var(--muted); font-size: 12px;'));
+        box.appendChild(el('div', item.reason, 'margin: 6px 0; font-size: 13px;'));
+
+        const note = el('input', null, 'width: 100%; padding: 6px; margin-bottom: 6px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px;');
+        note.type = 'text';
+        note.maxLength = 2000;
+        note.placeholder = 'Decision note (recommended; shown in the audit trail)';
+        box.appendChild(note);
+
+        const buttons = el('div', null, 'display: flex; gap: 8px;');
+        [['approve', 'Approve', 'var(--ok)'], ['reject', 'Reject', 'var(--danger)']].forEach(function(spec) {
+            const b = el('button', spec[1], 'background: ' + spec[2] + '; color: #fff; border: none; padding: 6px 14px; border-radius: 4px; font-weight: 600; cursor: pointer;');
+            b.type = 'button';
+            b.addEventListener('click', function() {
+                buttons.querySelectorAll('button').forEach(function(x) { x.disabled = true; });
+                decide(item.id, spec[0], note.value).then(function(res) {
+                    if (res.ok) {
+                        say('Request #' + item.id + ' ' + spec[0] + 'd.', false);
+                    } else {
+                        const errs = (res.body && (res.body.errors || res.body.detail)) || 'Not allowed.';
+                        say(Array.isArray(errs) ? errs.join(' ') : String(errs), true);
+                    }
+                    load();
+                }).catch(function() { say('Network error.', true); load(); });
+            });
+            buttons.appendChild(b);
+        });
+        box.appendChild(buttons);
+        return box;
+    }
+
+    function load() {
+        fetch('/api/flag-requests/?status=PENDING', { credentials: 'same-origin' })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                const items = data.results || data;
+                list.textContent = '';
+                count.textContent = items.length + ' pending';
+                if (!items.length) {
+                    list.appendChild(el('div', 'Nothing waiting for approval.', 'color: var(--muted);'));
+                    return;
+                }
+                items.forEach(function(item) { list.appendChild(row(item)); });
+            })
+            .catch(function() { list.textContent = 'Could not load requests.'; });
+    }
+
+    load();
+    setInterval(function() {
+        // Do not wipe a note someone is typing.
+        const typing = Array.prototype.some.call(list.querySelectorAll('input'), function(i) { return i.value; });
+        if (!typing) load();
+    }, 60000);
+})();
+</script>
+{% endif %}
+{% if can_dispatch %}
+<script>
+(function() {
+    const canAct = {% if can_act_citizen_reports %}true{% else %}false{% endif %};
+    const list = document.getElementById('citizenList');
+    const msg = document.getElementById('citizenMsg');
+    const count = document.getElementById('citizenCount');
+    const layer = (typeof map !== 'undefined') ? L.layerGroup().addTo(map) : null;
+    if (layer && typeof layerControl !== 'undefined') layerControl.addOverlay(layer, 'Citizen reports');
+
+    function el(tag, text, css) {
+        const n = document.createElement(tag);
+        if (text !== undefined && text !== null) n.textContent = text;
+        if (css) n.style.cssText = css;
+        return n;
+    }
+    function say(text, bad) { msg.textContent = text || ''; msg.style.color = bad ? 'var(--danger)' : 'var(--ok)'; }
+
+    function act(id, verb, payload) {
+        return fetch('/api/citizen-reports/' + id + '/' + verb + '/', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+            body: JSON.stringify(payload || {})
+        }).then(function(r) { return r.json().then(function(b) { return { ok: r.ok, body: b }; }); });
+    }
+
+    function errText(body) {
+        const e = body && (body.errors || body.detail);
+        if (!e) return 'Not allowed.';
+        if (typeof e === 'string') return e;
+        return Object.keys(e).map(function(k) { return e[k]; }).join(' ');
+    }
+
+    function row(item) {
+        const box = el('div', null, 'border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 8px; background: var(--panel-alt);');
+        const head = el('div', null, 'display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline;');
+        head.appendChild(el('span', item.reference, 'font-weight: 700;'));
+        head.appendChild(el('span', item.category, 'text-transform: capitalize;'));
+        if (item.is_emergency) head.appendChild(el('span', 'EMERGENCY', 'background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 3px;'));
+        if (item.corroboration_count) head.appendChild(el('span', '+' + item.corroboration_count + ' more citizen(s)', 'color: var(--warn); font-size: 11px;'));
+        head.appendChild(el('span', item.status_display, 'margin-left: auto; color: var(--muted); font-size: 11px;'));
+        box.appendChild(head);
+
+        const where = [item.region_name];
+        if (item.near) where.push('near ' + item.near.place + ' (' + item.near.km + ' km)');
+        if (item.address_hint) where.push(item.address_hint);
+        where.push('location: ' + item.accuracy_label);
+        box.appendChild(el('div', where.join(' · '), 'color: var(--muted); font-size: 12px;'));
+        box.appendChild(el('div', item.description, 'margin: 6px 0;'));
+
+        const hints = [];
+        if (item.suggested_type) hints.push('triage suggests ' + item.suggested_type.toLowerCase() + (item.suggested_type !== item.category ? ' (differs from the citizen)' : ''));
+        if (item.suggested_severity) hints.push('severity ' + item.suggested_severity.toLowerCase());
+        hints.push(new Date(item.created_at).toLocaleString());
+        if (item.written_at) hints.push('written on the phone at ' + new Date(item.written_at).toLocaleString() + ', sent late (no signal)');
+        box.appendChild(el('div', hints.join(' · '), 'color: var(--muted); font-size: 11px;'));
+
+        if (item.photos && item.photos.length) {
+            // Opened on click, not loaded automatically, so each look at a citizen's photo is a deliberate, audited act.
+            const ph = el('div', null, 'margin-top: 4px; font-size: 12px;');
+            ph.appendChild(document.createTextNode('📷 ' + item.photos.length + ' photo' + (item.photos.length > 1 ? 's' : '') + ': '));
+            item.photos.forEach(function(pid, i) {
+                const a = document.createElement('a');
+                a.href = '/api/citizen-reports/' + item.id + '/photo/' + pid + '/';
+                a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'view ' + (i + 1) + ' ';
+                a.style.cssText = 'color: var(--info); margin-right: 8px;';
+                ph.appendChild(a);
+            });
+            ph.appendChild(el('span', '(each view is recorded in the audit trail)', 'color: var(--muted); font-size: 11px;'));
+            box.appendChild(ph);
+        }
+
+        const rep = item.reporter || {};
+        let who = 'Reporter hidden for your role';
+        if (rep.anonymous) who = 'Reporter chose to stay anonymous';
+        else if (rep.name) who = rep.name + ' · ' + rep.phone + ' · card ' + rep.id + ' (' + rep.id_check + ')';
+        box.appendChild(el('div', who, 'font-size: 12px; margin-top: 4px;'));
+
+        const open = item.status === 'NEW' || item.status === 'ACKNOWLEDGED';
+        if (open) {
+            const buttons = el('div', null, 'display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center;');
+            if (layer && item.latitude !== null) {
+                const show = el('button', 'Show on map', 'padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer;');
+                show.type = 'button';
+                show.addEventListener('click', function() { map.setView([item.latitude, item.longitude], Math.max(map.getZoom(), 12)); });
+                buttons.appendChild(show);
+            }
+            if (canAct) {
+                const note = el('input', null, 'flex: 1; min-width: 160px; padding: 5px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px;');
+                note.type = 'text'; note.maxLength = 300; note.placeholder = 'Reason, if rejecting (the citizen sees it)';
+                const mk = function(label, colour, verb, payload) {
+                    const b = el('button', label, 'padding: 5px 12px; border: 0; border-radius: 4px; color: #fff; font-weight: 600; cursor: pointer; background: ' + colour + ';');
+                    b.type = 'button';
+                    b.addEventListener('click', function() {
+                        buttons.querySelectorAll('button').forEach(function(x) { x.disabled = true; });
+                        act(item.id, verb, payload ? payload() : {}).then(function(res) {
+                            say(res.ok ? item.reference + ': done.' : errText(res.body), !res.ok);
+                            load();
+                        }).catch(function() { say('Network error.', true); load(); });
+                    });
+                    return b;
+                };
+                if (item.status === 'NEW') buttons.appendChild(mk('Acknowledge', 'var(--info)', 'acknowledge'));
+                buttons.appendChild(mk('Open incident', 'var(--ok)', 'promote'));
+                buttons.appendChild(note);
+                buttons.appendChild(mk('Reject', 'var(--danger)', 'reject', function() { return { note: note.value }; }));
+            }
+            box.appendChild(buttons);
+        }
+        return box;
+    }
+
+    function plot(items) {
+        if (!layer) return;
+        layer.clearLayers();
+        items.forEach(function(item) {
+            if (item.latitude === null || !(item.status === 'NEW' || item.status === 'ACKNOWLEDGED')) return;
+            L.circleMarker([item.latitude, item.longitude], {
+                radius: 6, color: '#fff', weight: 2, fillColor: item.is_emergency ? '#e74c3c' : '#f39c12', fillOpacity: 0.95
+            }).bindTooltip(item.reference + ' · ' + item.category + (item.is_emergency ? ' · EMERGENCY' : '')).addTo(layer);
+        });
+    }
+
+    function load() {
+        fetch('/api/citizen-reports/?status=NEW', { credentials: 'same-origin' })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                const items = data.results || data;
+                list.textContent = '';
+                count.textContent = items.length + ' new';
+                plot(items);
+                if (!items.length) { list.appendChild(el('div', 'No new citizen reports.', 'color: var(--muted);')); return; }
+                items.slice(0, 20).forEach(function(item) { list.appendChild(row(item)); });
+            })
+            .catch(function() { list.textContent = 'Could not load citizen reports.'; });
+    }
+    load();
+    setInterval(function() {
+        const typing = Array.prototype.some.call(list.querySelectorAll('input'), function(i) { return i.value; });
+        if (!typing) load();
+    }, 30000);
+})();
+</script>
+{% endif %}
+</body>
+</html>

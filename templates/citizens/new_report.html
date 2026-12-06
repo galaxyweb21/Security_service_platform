@@ -1,0 +1,285 @@
+{% extends 'citizens/base.html' %}
+{% load citizen_i18n %}
+{% block title %}Report an incident{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  #pickmap { height: 340px; border-radius: 10px; border: 1px solid var(--line); margin-top: 8px; }
+  .cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .cats label { margin: 0; font-weight: 600; }
+  .cats input { position: absolute; opacity: 0; }
+  .cats span { display: block; padding: 12px; text-align: center; border: 2px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .cats input:checked + span { border-color: var(--green); background: #e6f4ec; color: #0b4a2c; }
+  .cats input:focus-visible + span { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .gsp-lbl { white-space: nowrap; font-size: 11px; font-weight: 600; color: #222; text-shadow: 0 0 3px #fff, 0 0 3px #fff; pointer-events: none; }
+  #done { display: none; }
+  .ref { font-size: 28px; font-weight: 800; letter-spacing: .05em; }
+</style>
+{% endblock %}
+{% block content %}
+<div id="formWrap">
+<form id="reportForm" class="card" novalidate>
+  <h1>{% tr "Report an incident" %}</h1>
+  <div class="notice"><strong>In danger right now?</strong> Call <a href="tel:112"><strong>112</strong></a> first, then send this report.</div>
+
+  <label id="catLabel">{% tr "What is happening?" %}</label>
+  <div class="cats" role="radiogroup" aria-labelledby="catLabel">
+    {% for value, label in categories %}
+    <label><input type="radio" name="category" value="{{ value }}"><span>{% tr label %}</span></label>
+    {% endfor %}
+  </div>
+  <div class="err" id="err_category"></div>
+
+  <label for="description">What can you see? <span class="muted">(10 to 1000 characters)</span></label>
+  <textarea id="description" maxlength="1000" placeholder="For example: a shop is on fire at the main junction, people are trapped upstairs"></textarea>
+  <div class="muted"><span id="count">0</span>/1000</div>
+  <div class="err" id="err_description"></div>
+
+  <label>{% tr "Where is it?" %}</label>
+  <div class="row">
+    <button type="button" class="btn" id="btnGps">📍 {% tr "Use my location" %}</button>
+    <button type="button" class="btn ghost" id="btnAddr">I can't use the map</button>
+  </div>
+  <p class="muted" style="margin-top:8px" id="locHelp">Tap <strong>Use my location</strong>, or tap the map to drop a pin where it is. You can drag the pin to adjust it.</p>
+  <div id="pickmap" role="application" aria-label="Map: tap to place a pin"></div>
+  <div id="locSummary" class="ok" style="display:none" role="status"></div>
+  <div class="err" id="err_location"></div>
+  <div class="err" id="err_accuracy_m"></div>
+
+  <div id="addrBox" hidden>
+    <label for="region">{% tr "Region" %}</label>
+    <select id="region"><option value="">Choose…</option>{% for code, name in regions %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select>
+    <div class="err" id="err_region"></div>
+    <label for="address_hint">Town, area or nearby landmark</label>
+    <input id="address_hint" type="text" maxlength="200" placeholder="Near Kejetia market, behind the main lorry station">
+    <div class="err" id="err_address_hint"></div>
+  </div>
+
+  <label for="photos">Photos <span class="muted">(optional, up to 3; helps responders, never sent to anyone else)</span></label>
+  <input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+  <div class="muted" style="font-size:12px">The location hidden inside a photo is removed. Do not put yourself in danger to take a picture.</div>
+  <div class="err" id="err_photos"></div>
+
+  <label class="check"><input type="checkbox" id="is_emergency"><span><strong>This is an emergency</strong> (someone is hurt or in danger now)</span></label>
+  <div id="sosNote" class="notice" hidden>Please also call <a href="tel:112"><strong>112</strong></a> now. A report cannot replace a phone call.</div>
+  <label class="check"><input type="checkbox" id="anonymous"><span>Keep my name and number from responders <span class="muted">(the platform still records who sent it, to deal with false reports)</span></span></label>
+
+  <div class="err" id="err_detail" role="alert"></div>
+  <button class="btn red block" id="btnSend" type="submit">{% tr "Send report" %}</button>
+  <p class="muted" style="margin-top:10px">Giving false information to the police is an offence.</p>
+</form>
+</div>
+
+<div id="queued" class="card" role="status" aria-live="polite" style="display:none">
+  <h1>Saved on this phone</h1>
+  <p>There is no signal right now, so your report has <strong>not reached responders yet</strong>. It is saved here and will be sent by itself as soon as your phone has signal. Keep this page or the app open if you can.</p>
+  <p class="notice"><strong>Is someone in danger?</strong> Call <a href="tel:112"><strong>112</strong></a> (or 191, 192, 193) now. A saved report is not a call.</p>
+  <button class="btn block" id="btnRetry" type="button">Try sending now</button>
+</div>
+
+<div id="done" class="card" role="status" aria-live="polite">
+  <h1>{% tr "Report received" %}</h1>
+  <p>Your reference number is</p>
+  <p class="ref" id="refCode"></p>
+  <p>Responders will review it. You can follow its status under <a href="/report/mine/">My reports</a>.</p>
+  <p class="notice"><strong>Still in danger?</strong> Call <a href="tel:112"><strong>112</strong></a>.</p>
+  <a class="btn block" href="/report/new/">{% tr "Send another report" %}</a>
+</div>
+
+{{ map_config|json_script:"map-config-data" }}
+<script>
+(function () {
+  var cfg = JSON.parse(document.getElementById('map-config-data').textContent);
+  var BOUNDS = L.latLngBounds([[4.6, -3.4], [11.3, 1.3]]);
+  var state = { source: null, lat: null, lon: null, accuracy: null };
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---------------------------------------------------------------- map
+  var map = L.map('pickmap', { zoomSnap: 0.25, maxBounds: BOUNDS.pad(0.12), maxBoundsViscosity: 1.0 });
+  map.fitBounds(BOUNDS, { animate: false });
+  map.setMinZoom(map.getZoom());
+
+  var layers = {}, first = null;
+  cfg.providers.forEach(function (p) {
+    var o = { attribution: p.attribution, maxZoom: p.max_zoom || 18, referrerPolicy: 'strict-origin-when-cross-origin' };
+    if (p.subdomains) o.subdomains = p.subdomains;
+    layers[p.label] = L.tileLayer(p.url, o);
+    if (p.id === cfg['default']) first = layers[p.label];
+  });
+  (first || layers[Object.keys(layers)[0]]).addTo(map);
+  L.control.layers(layers, null, { collapsed: true }).addTo(map);
+
+  // Town and city names, built in.
+  var t1 = L.layerGroup().addTo(map), t2 = L.layerGroup();
+  (cfg.places || []).forEach(function (pl) {
+    var el = document.createElement('div'); el.className = 'gsp-lbl'; el.textContent = pl.name;
+    (pl.tier === 1 ? t1 : t2).addLayer(L.marker([pl.lat, pl.lon], {
+      interactive: false, keyboard: false, icon: L.divIcon({ html: el, className: '', iconSize: null, iconAnchor: [-4, 6] }) }));
+  });
+  map.on('zoomend', function () {
+    if (map.getZoom() >= (cfg.tier2_zoom || 8)) map.addLayer(t2); else map.removeLayer(t2);
+  });
+
+  var marker = null, circle = null;
+
+  function km(a, b, c, d) {
+    var r = Math.PI / 180, x = Math.sin((c - a) * r / 2), y = Math.sin((d - b) * r / 2);
+    var h = x * x + Math.cos(a * r) * Math.cos(c * r) * y * y;
+    return 12742.0176 * Math.asin(Math.sqrt(h));
+  }
+  function nearest(lat, lon) {
+    var best = null;
+    (cfg.places || []).forEach(function (p) { var d = km(lat, lon, p.lat, p.lon); if (!best || d < best.d) best = { n: p.name, d: d }; });
+    return best && best.d <= 25 ? best : null;
+  }
+
+  function setPin(lat, lon, accuracy, source) {
+    if (!BOUNDS.contains([lat, lon])) {
+      $('err_location').textContent = 'That spot is outside Ghana.';
+      return;
+    }
+    $('err_location').textContent = ''; $('err_accuracy_m').textContent = '';
+    state = { source: source, lat: lat, lon: lon, accuracy: accuracy };
+    if (!marker) {
+      marker = L.marker([lat, lon], { draggable: true, keyboard: true, title: 'Incident location' }).addTo(map);
+      marker.on('dragend', function () { var p = marker.getLatLng(); setPin(p.lat, p.lng, null, 'PIN'); });
+    } else { marker.setLatLng([lat, lon]); }
+    if (circle) { map.removeLayer(circle); circle = null; }
+    if (source === 'GPS' && accuracy) circle = L.circle([lat, lon], { radius: accuracy, weight: 1, fillOpacity: 0.12 }).addTo(map);
+    var near = nearest(lat, lon);
+    var text = (source === 'GPS' ? 'Your location' : 'Pin') + ' set' + (near ? ' · near ' + near.n + ' (' + near.d.toFixed(1) + ' km)' : '');
+    if (source === 'GPS' && accuracy) text += ' · accurate to about ' + Math.round(accuracy) + ' m';
+    if (source === 'GPS' && accuracy > 100) text += '. If this is not exactly right, drag the pin to the spot.';
+    var box = $('locSummary'); box.textContent = text; box.style.display = 'block';
+    $('addrBox').hidden = true;
+  }
+
+  map.on('click', function (e) { setPin(e.latlng.lat, e.latlng.lng, null, 'PIN'); });
+
+  $('btnGps').addEventListener('click', function () {
+    var btn = this;
+    if (!navigator.geolocation) { $('err_location').textContent = 'This phone cannot share its location. Tap the map instead.'; return; }
+    btn.disabled = true; btn.textContent = 'Finding you…';
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      btn.disabled = false; btn.textContent = '📍 Use my location';
+      setPin(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, 'GPS');
+      map.setView([pos.coords.latitude, pos.coords.longitude], 16);
+    }, function (err) {
+      btn.disabled = false; btn.textContent = '📍 Use my location';
+      $('err_location').textContent = err.code === 1
+        ? 'Location is switched off for this site. Tap the map to drop a pin instead.'
+        : 'Could not get your location. Tap the map to drop a pin instead.';
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+  });
+
+  $('btnAddr').addEventListener('click', function () {
+    $('addrBox').hidden = false;
+    state = { source: 'ADDRESS', lat: null, lon: null, accuracy: null };
+    if (marker) { map.removeLayer(marker); marker = null; }
+    if (circle) { map.removeLayer(circle); circle = null; }
+    $('locSummary').style.display = 'none';
+    $('region').focus();
+  });
+
+  // ---------------------------------------------------------------- form
+  $('description').addEventListener('input', function () { $('count').textContent = this.value.length; });
+  $('is_emergency').addEventListener('change', function () { $('sosNote').hidden = !this.checked; });
+
+  function token() {
+    try {
+      var t = sessionStorage.getItem('gspReportToken');
+      if (!t) {
+        t = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+        sessionStorage.setItem('gspReportToken', t);
+      }
+      return t;
+    } catch (e) { return String(Date.now()); }
+  }
+  function cookie(name) {
+    var m = document.cookie.match('(?:^|; )' + name + '=([^;]*)');
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  function clearErrors() { document.querySelectorAll('.err').forEach(function (e) { e.textContent = ''; }); }
+
+  // Photos go after the report itself, one at a time, so a slow connection never blocks the report from being received.
+  function sendPhotos(ref) {
+    var files = Array.prototype.slice.call($('photos').files || [], 0, 3);
+    if (!files.length) return;
+    var note = document.createElement('p'); note.className = 'muted'; note.textContent = 'Sending photos…';
+    $('refCode').parentNode.insertBefore(note, $('refCode').nextSibling);
+    var failed = 0, i = 0;
+    (function next() {
+      if (i >= files.length) { note.textContent = failed ? 'Your report was received. ' + failed + ' photo(s) could not be sent; you can tell responders about them by phone.' : 'Photos sent.'; return; }
+      var fd = new FormData(); fd.append('photo', files[i++]);
+      fetch('/report/api/reports/' + encodeURIComponent(ref) + '/photos/', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': cookie('csrftoken') }, body: fd })
+        .then(function (r) { if (!r.ok) failed++; }).catch(function () { failed++; }).then(next);
+    })();
+  }
+
+  // No signal: keep the report on the phone (see offline.js) and tell the person plainly that it has not been sent.
+  function saveForLater(body) {
+    if (!window.gspQueue || !gspQueue.add(body, window.gspOwner)) {
+      $('err_detail').textContent = 'No signal, and this phone could not keep the report (5 are already waiting or storage is blocked). Please call 112.';
+      return;
+    }
+    try { sessionStorage.removeItem('gspReportToken'); } catch (e) {}
+    $('formWrap').style.display = 'none'; $('queued').style.display = 'block'; window.scrollTo(0, 0);
+  }
+  document.addEventListener('gsp-sent', function (e) {
+    if ($('queued').style.display === 'block') { $('queued').style.display = 'none'; $('refCode').textContent = e.detail; $('done').style.display = 'block'; }
+  });
+  $('btnRetry').addEventListener('click', function () {
+    var b = this; b.disabled = true; b.textContent = 'Trying…';
+    gspQueue.flush(window.gspOwner, cookie('csrftoken')).then(function (r) {
+      b.disabled = false; b.textContent = 'Try sending now';
+      if (r.sent.length) {
+        $('queued').style.display = 'none'; $('refCode').textContent = r.sent[0]; $('done').style.display = 'block';
+      } else if (r.dropped.length) { b.textContent = r.dropped[0]; }
+      else { b.textContent = 'Still no signal. Try again in a moment.'; }
+    });
+  });
+
+  $('reportForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    clearErrors();
+    var cat = document.querySelector('input[name=category]:checked');
+    var body = {
+      category: cat ? cat.value : '', description: $('description').value,
+      is_emergency: $('is_emergency').checked, anonymous_to_responders: $('anonymous').checked,
+      location_source: state.source, latitude: state.lat, longitude: state.lon, accuracy_m: state.accuracy,
+      region: $('region').value, address_hint: $('address_hint').value, client_token: token()
+    };
+    var btn = $('btnSend'); var sendLabel = btn.textContent; btn.disabled = true; btn.textContent = 'Sending…';
+    if (navigator.onLine === false) { btn.disabled = false; btn.textContent = sendLabel; saveForLater(body); return; }
+    fetch('/report/api/reports/', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cookie('csrftoken') },
+      body: JSON.stringify(body)
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
+      .then(function (res) {
+        btn.disabled = false; btn.textContent = sendLabel;
+        if (res.ok) {
+          try { sessionStorage.removeItem('gspReportToken'); } catch (e) {}
+          $('refCode').textContent = res.body.reference;
+          $('formWrap').style.display = 'none'; $('done').style.display = 'block';
+          window.scrollTo(0, 0);
+          sendPhotos(res.body.reference);
+          return;
+        }
+        if (res.status === 401) { $('err_detail').textContent = 'Your session ended. Please sign in again; your report is not lost on this page.'; return; }
+        var errs = (res.body && res.body.errors) || {};
+        Object.keys(errs).forEach(function (k) {
+          var el = $('err_' + k) || $('err_detail'); el.textContent = errs[k];
+        });
+        if (!Object.keys(errs).length) $('err_detail').textContent = 'Something went wrong. Please try again.';
+        var first = document.querySelector('.err:not(:empty)'); if (first) first.scrollIntoView({ block: 'center' });
+      })
+      .catch(function () {
+        btn.disabled = false; btn.textContent = sendLabel;
+        saveForLater(body);
+      });
+  });
+})();
+</script>
+{% endblock %}

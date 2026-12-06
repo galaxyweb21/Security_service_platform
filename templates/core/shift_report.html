@@ -1,0 +1,79 @@
+{% load region_names %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shift summary · last {{ hours }} hours</title>
+<style>
+    :root { color-scheme: light; }
+    body { font: 14px/1.5 system-ui, "Segoe UI", Arial, sans-serif; color: #111; background: #fff; margin: 0 auto; padding: 24px; max-width: 900px; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; border-bottom: 2px solid #111; padding-bottom: 4px; margin: 24px 0 8px; }
+    .meta { color: #444; font-size: 12px; }
+    .banner { border: 1px solid #b00; color: #b00; padding: 6px 10px; font-size: 12px; margin-bottom: 14px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 14px 0; }
+    .card { border: 1px solid #bbb; border-radius: 8px; padding: 10px 12px; } .card b { display: block; font-size: 26px; line-height: 1.1; }
+    .card span { font-size: 12px; color: #444; } .card.bad { border-color: #b00; } .card.bad b { color: #b00; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { border: 1px solid #bbb; padding: 5px 8px; text-align: left; } th { background: #f0f0f0; }
+    td.n { text-align: right; width: 90px; font-variant-numeric: tabular-nums; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; } @media (max-width: 640px) { .two { grid-template-columns: 1fr; } }
+    .actions { margin: 14px 0; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; } button, select { padding: 6px 12px; font: inherit; }
+    .foot { margin-top: 28px; font-size: 11px; color: #444; border-top: 1px solid #bbb; padding-top: 8px; }
+    .none { color: #444; font-style: italic; }
+    @media print { .actions { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+{% if DEMO_BANNER %}<div class="banner">DEMO ENVIRONMENT: synthetic data only</div>{% endif %}
+<form class="actions" method="get">
+  <label for="h">Period:</label>
+  <select name="hours" id="h" onchange="this.form.submit()">{% for c in choices %}<option value="{{ c }}"{% if c == hours %} selected{% endif %}>Last {{ c }} hours</option>{% endfor %}</select>
+  <button type="button" onclick="window.print()">Print or save as PDF</button>
+  <a href="/dashboard/">Back to dashboard</a>
+</form>
+<h1>Shift summary: last {{ hours }} hours</h1>
+<div class="meta">{{ start|date:"Y-m-d H:i" }} to {{ now|date:"Y-m-d H:i" }} UTC · generated for {{ request.user.get_username }}</div>
+
+<div class="cards">
+  <div class="card"><b>{{ s.total }}</b><span>incidents reported</span></div>
+  <div class="card"><b>{{ s.resolved }}</b><span>resolved</span></div>
+  <div class="card{% if s.open %} bad{% endif %}"><b>{{ s.open }}</b><span>still open</span></div>
+  <div class="card"><b>{{ s.critical }}</b><span>critical</span></div>
+  <div class="card"><b>{{ median }}</b><span>median time to scene</span></div>
+  <div class="card{% if unattended %} bad{% endif %}"><b>{{ unattended|length }}</b><span>open with no unit</span></div>
+</div>
+
+{% if unattended %}
+<h2>Needs attention: open, no unit assigned</h2>
+<table><tr><th>#</th><th>Type</th><th>Severity</th><th>Region</th><th>Where</th><th>Reported</th></tr>
+{% for i in unattended %}<tr><td><a href="/incidents/{{ i.id }}/report/">{{ i.id }}</a></td><td>{{ i.type }}</td><td>{{ i.severity }}</td><td>{{ i.region|region_name }}</td><td>{{ i.where }}</td><td>{{ i.reported_at|date:"H:i" }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+<div class="two">
+  <div><h2>By type</h2>{% if by_type %}<table>{% for k, n in by_type %}<tr><td>{{ k }}</td><td class="n">{{ n }}</td></tr>{% endfor %}</table>{% else %}<p class="none">No incidents in this period.</p>{% endif %}</div>
+  <div><h2>By severity</h2>{% if by_severity %}<table>{% for k, n in by_severity %}<tr><td>{{ k }}</td><td class="n">{{ n }}</td></tr>{% endfor %}</table>{% else %}<p class="none">None.</p>{% endif %}</div>
+</div>
+
+<h2>By region</h2>
+{% if by_region %}<table>{% for k, n in by_region %}<tr><td>{{ k|region_name }}</td><td class="n">{{ n }}</td></tr>{% endfor %}</table>{% else %}<p class="none">None.</p>{% endif %}
+
+<h2>Response</h2>
+<table>
+  <tr><th>Unit assignments</th><td class="n">{{ s.responses }}</td></tr>
+  <tr><th>Different units used</th><td class="n">{{ s.units_used }}</td></tr>
+  {% for k, n in by_status %}<tr><td>&nbsp;&nbsp;{{ k }}</td><td class="n">{{ n }}</td></tr>{% endfor %}
+  <tr><th>Median time to scene (assigned to on scene)</th><td class="n">{{ median }}</td></tr>
+  <tr><th>90% reached the scene within</th><td class="n">{{ p90 }}</td></tr>
+  <tr><th>Slowest</th><td class="n">{{ slowest }}</td></tr>
+  <tr><th>Median travel time</th><td class="n">{{ median_travel }}</td></tr>
+  <tr><th>Median time on scene</th><td class="n">{{ median_on_scene }}</td></tr>
+</table>
+<p class="meta">Based on {{ s.times.n }} response{{ s.times.n|pluralize }} that reached the scene. Only the times units reported are used; a unit that never pressed "on scene" is not counted.</p>
+
+{% if citizen_reports is not None %}<h2>Citizen reports</h2><p>{{ citizen_reports }} report{{ citizen_reports|pluralize }} received from the public in this period.</p>{% endif %}
+
+<div class="foot">Counts cover incidents reported within the period; responses cover assignments made within it. Statuses reflect the time this page was generated. Viewing this summary is recorded in the audit trail.</div>
+</body>
+</html>

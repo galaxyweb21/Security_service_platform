@@ -1,0 +1,64 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Two-factor sign-in{% endblock %}
+{% block s1 %}done{% endblock %}{% block s1n %}✓{% endblock %}
+{% block s2 %}on{% endblock %}
+{% block content %}
+{% if mode == 'setup' %}
+  <h2>Set up two-factor</h2>
+  <p class="sub">{% if enforced %}Your role requires a second step at sign-in.{% else %}This adds a second step at sign-in.{% endif %} You need an authenticator app such as Google Authenticator, Microsoft Authenticator, Authy or 1Password.</p>
+  {% if error %}<div class="msg err" role="alert">{{ error }}</div>{% endif %}
+  <ol class="how">
+    <li>In the app choose <strong>Add account → Enter a setup key</strong> (time-based).</li>
+    <li>Account: your username. Key:
+      <code class="secret">{{ secret }}</code>
+      <span class="hint">On a phone with the app installed, <a class="uri" href="{{ uri }}">open it directly</a>.</span></li>
+    <li>Type the 6-digit code the app shows:</li>
+  </ol>
+  <form method="post" autocomplete="off">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <input class="code" type="text" name="code" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="······" required autofocus aria-label="6-digit code">
+    <button class="btn" type="submit">Confirm and turn on</button>
+  </form>
+  <p class="hint">Keep the key private: anyone who has it can generate your codes.</p>
+
+{% elif mode == 'done' %}
+  <h2>Two-factor is on</h2>
+  <p class="sub">Save these backup codes now. Each works once if you lose your phone. <strong>They will not be shown again.</strong></p>
+  <ul class="codes">{% for c in backup_codes %}<li>{{ c }}</li>{% endfor %}</ul>
+  <div class="msg warn">If you lose both your phone and these codes, a System Administrator must reset your enrolment.</div>
+  <button class="btn ghost" type="button" onclick="window.print()">Print codes</button>
+  <a class="btn" href="{{ next }}">I have saved them, continue</a>
+
+{% elif mode == 'enabled' %}
+  <h2>Two-factor is on</h2>
+  <p class="sub">{% if verified %}You are verified for this session ({{ hours|floatformat:"-1" }} hours).{% else %}You have not entered a code in this session yet.{% endif %}</p>
+  <p class="hint">New phone or lost codes? Ask a System Administrator to run <code>python manage.py reset_2fa &lt;username&gt;</code>.</p>
+  <a class="btn" href="{% if verified %}/dashboard/{% else %}/security/2fa/verify/{% endif %}">{% if verified %}Back to dashboard{% else %}Enter a code{% endif %}</a>
+
+{% else %}
+  <h2>Enter your code</h2>
+  <p class="sub">Open your authenticator app and type the 6-digit code for this account. Lost your phone? Use a backup code instead.</p>
+  {% if error %}<div class="msg err" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" autocomplete="off" id="vf">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <input class="code" type="text" name="code" id="code" inputmode="text" autocomplete="one-time-code" maxlength="16" placeholder="······" required autofocus aria-label="Authenticator or backup code">
+    <button class="btn" type="submit" id="go">Verify</button>
+  </form>
+  <p class="hint" style="text-align:center">Codes refresh every 30 seconds. Each code works once.</p>
+{% endif %}
+{% if user.is_authenticated and mode != 'done' %}
+<form class="signout" method="post" action="{% url 'rest_framework:logout' %}">{% csrf_token %}<button class="linkbtn" type="submit">Sign out</button></form>
+{% endif %}
+{% endblock %}
+{% block script %}
+{% if mode == 'verify' %}
+<script>
+(function () {
+  var c = document.getElementById('code'), f = document.getElementById('vf'), go = document.getElementById('go');
+  c.addEventListener('input', function () {      // auto-submit once a full 6-digit code is typed
+    if (/^\d{6}$/.test(c.value.replace(/\s/g, ''))) { go.disabled = true; go.textContent = 'Checking…'; f.submit(); }
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

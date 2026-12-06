@@ -1,0 +1,25 @@
+{% extends 'citizens/base.html' %}
+{% load citizen_i18n %}
+{% block content %}
+<div class="card">
+  <h1>{% tr "Report an incident" %}</h1>
+  <p>See something that needs police, fire or ambulance help? Tell responders exactly where, so they can find it fast.</p>
+  <div class="notice"><strong>{% tr "Is someone in danger right now?" %}</strong> <a href="tel:112"><strong>112</strong></a> — {% tr "Call 112 first. This service is for reports, not a replacement for calling." %}</div>
+  {% if profile %}
+    <a class="btn block" href="/report/new/">{% tr "Report an incident" %}</a>
+    <p style="margin-top:12px"><a href="/report/mine/">{% tr "See my reports" %}</a></p>
+  {% else %}
+    <a class="btn block" href="/report/register/">{% tr "Register with Ghana Card or ECOWAS card" %}</a>
+    <p style="margin-top:12px" class="muted">Already registered? <a href="/report/login/">Sign in</a></p>
+  {% endif %}
+</div>
+<div class="card">
+  <h2>{% tr "How it works" %}</h2>
+  <ol>
+    <li><strong>Register once</strong> with your Ghana Card (or ECOWAS card) and your mobile number. We text you a code.</li>
+    <li><strong>Report</strong>: choose what is happening, share your phone's location or drop a pin on the map, and describe it.</li>
+    <li><strong>Responders review it.</strong> You get a reference number and can follow its status here.</li>
+  </ol>
+  <p class="muted">Giving false information to the police is an offence. Reports that are false or abusive can lead to your account being suspended. <a href="/report/privacy/">How we use your details</a>.</p>
+</div>
+{% endblock %}

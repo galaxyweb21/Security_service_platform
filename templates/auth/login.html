@@ -1,0 +1,40 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Staff sign in{% endblock %}
+{% block content %}
+<h2>Staff sign in</h2>
+<p class="sub">Use the account issued to you by your unit administrator.</p>
+{% if form.errors %}
+  <div class="msg err" role="alert">Check your username and password. Repeated failures lock the account for a few minutes.</div>
+{% endif %}
+{% if reason %}<div class="msg warn" role="status">{{ reason }}</div>{% endif %}
+<form method="post" id="f" autocomplete="on" novalidate>{% csrf_token %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <label for="id_username">Username</label>
+  <input type="text" name="username" id="id_username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus value="{{ form.username.value|default_if_none:'' }}">
+  <label for="id_password">Password</label>
+  <div class="field">
+    <input type="password" name="password" id="id_password" autocomplete="current-password" required style="padding-right:76px">
+    <button class="toggle" type="button" id="tg" aria-controls="id_password" aria-pressed="false">Show</button>
+  </div>
+  <div class="hint caps" id="caps" role="status">Caps Lock is on.</div>
+  <button class="btn" type="submit" id="go">Continue</button>
+  <p class="hint" style="text-align:center">Supervisors and administrators will be asked for a code from their authenticator app next.</p>
+</form>
+<p class="foot">Citizen? <a href="/report/">Report an incident or sign in here</a></p>
+{% endblock %}
+{% block script %}
+<script>
+(function () {
+  var pw = document.getElementById('id_password'), tg = document.getElementById('tg'),
+      caps = document.getElementById('caps'), f = document.getElementById('f'), go = document.getElementById('go');
+  tg.addEventListener('click', function () {
+    var show = pw.type === 'password'; pw.type = show ? 'text' : 'password';
+    tg.textContent = show ? 'Hide' : 'Show'; tg.setAttribute('aria-pressed', show);
+  });
+  pw.addEventListener('keyup', function (e) {
+    caps.style.display = (e.getModifierState && e.getModifierState('CapsLock')) ? 'block' : 'none';
+  });
+  f.addEventListener('submit', function () { go.disabled = true; go.textContent = 'Signing in…'; });
+})();
+</script>
+{% endblock %}

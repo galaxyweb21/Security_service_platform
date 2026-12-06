@@ -1,0 +1,21 @@
+{% extends 'citizens/base.html' %}
+{% load citizen_i18n %}
+{% block title %}Confirm your number{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>{% tr "Confirm your number" %}</h1>
+  <p>We sent a 6-digit code to <strong>{{ phone_masked }}</strong>. It expires in 10 minutes.</p>
+  {% if info %}<div class="ok" role="status">{{ info }}</div>{% endif %}
+  {% if errors.detail %}<div class="notice" role="alert">{{ errors.detail }}</div>{% endif %}
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <label for="code">{% tr "Code" %}</label>
+    <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus>
+    {% if errors.code %}<div class="err" role="alert">{{ errors.code }}</div>{% endif %}
+    <button class="btn block" type="submit" style="margin-top:14px">{% tr "Confirm" %}</button>
+  </form>
+  <form method="post" style="margin-top:12px">{% csrf_token %}<input type="hidden" name="resend" value="1">
+    <button class="btn ghost block" type="submit">{% tr "Send a new code" %}</button></form>
+  <p class="muted" style="margin-top:12px">Never share this code with anyone, including people who say they are from the police.</p>
+</div>
+{% endblock %}

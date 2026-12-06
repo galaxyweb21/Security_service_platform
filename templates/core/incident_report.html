@@ -1,0 +1,70 @@
+{% load region_names %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incident report #{{ incident.pk }}</title>
+<style>
+    :root { color-scheme: light; }
+    body { font: 14px/1.5 system-ui, "Segoe UI", Arial, sans-serif; color: #111; background: #fff; margin: 0; padding: 24px; max-width: 900px; margin-inline: auto; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; border-bottom: 2px solid #111; padding-bottom: 4px; margin: 24px 0 8px; }
+    .meta { color: #444; font-size: 12px; }
+    .banner { border: 1px solid #b00; color: #b00; padding: 6px 10px; font-size: 12px; margin-bottom: 14px; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { border: 1px solid #bbb; padding: 5px 8px; text-align: left; vertical-align: top; }
+    th { background: #f0f0f0; width: 30%; }
+    .grid th { width: auto; }
+    .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid #111; font-size: 12px; font-weight: 700; }
+    .crit { background: #fbd5d5; } .high { background: #fde7c4; } .med { background: #fff6bf; } .low { background: #dbe8fb; }
+    .actions { margin: 14px 0; display: flex; gap: 10px; }
+    button { padding: 6px 14px; cursor: pointer; }
+    .foot { margin-top: 28px; font-size: 11px; color: #444; border-top: 1px solid #bbb; padding-top: 8px; }
+    @media print { .actions { display: none; } body { padding: 0; } a { color: #000; text-decoration: none; } }
+</style>
+</head>
+<body>
+{% if DEMO_BANNER %}<div class="banner">DEMO ENVIRONMENT: synthetic data only</div>{% endif %}
+<div class="actions"><button type="button" onclick="window.print()">Print or save as PDF</button><button type="button" onclick="window.close()">Close</button><a href="{% url 'incident-timeline' incident.pk %}" style="margin-left:8px">Timeline</a>{% if can_export %}<a href="{% url 'evidence-pack' incident.pk %}" style="margin-left:8px">Download evidence pack (ZIP)</a>{% endif %}</div>
+<h1>Incident report #{{ incident.pk }}</h1>
+<div class="meta">Ghana Security Services Platform · generated {{ generated|date:"Y-m-d H:i" }} UTC for {{ request.user.get_username }}</div>
+
+<h2>Incident</h2>
+<table>
+    <tr><th>Type</th><td>{{ incident.get_incident_type_display }}</td></tr>
+    <tr><th>Severity</th><td><span class="tag {% if incident.severity == 'CRITICAL' %}crit{% elif incident.severity == 'HIGH' %}high{% elif incident.severity == 'MEDIUM' %}med{% else %}low{% endif %}">{{ incident.get_severity_display }}</span></td></tr>
+    <tr><th>Status</th><td>{% if incident.is_resolved %}Resolved{% else %}Open{% endif %}</td></tr>
+    <tr><th>Reported</th><td>{{ incident.reported_at|date:"Y-m-d H:i" }} UTC{% if incident.reported_by %} by {{ incident.reported_by.get_username }}{% endif %}</td></tr>
+    <tr><th>Region</th><td>{{ incident.region|region_name }}</td></tr>
+    <tr><th>Location</th><td>{{ incident.location_description }}</td></tr>
+    <tr><th>Coordinates</th><td>{% if incident.latitude is not None %}{{ incident.latitude|floatformat:5 }}, {{ incident.longitude|floatformat:5 }}{% else %}Not recorded{% endif %}</td></tr>
+    {% if links %}<tr><th>Open the location</th><td>
+        <a href="{{ links.google }}">Google Maps</a> · <a href="{{ links.openstreetmap }}">OpenStreetMap</a> · <a href="{{ links.waze }}">Waze</a>
+    </td></tr>{% endif %}
+    <tr><th>Linked records</th><td>{{ persons_count }} person(s), {{ vehicles_count }} vehicle(s)</td></tr>
+    <tr><th>Description</th><td style="white-space: pre-wrap">{{ incident.description }}</td></tr>
+</table>
+
+<h2>Response</h2>
+{% if responses %}
+<table class="grid">
+    <thead><tr><th>Unit</th><th>Status</th><th>Assigned</th><th>To depart</th><th>Travel</th><th>Response</th><th>On scene</th></tr></thead>
+    <tbody>
+    {% for row in responses %}
+    <tr>
+        <td>{{ row.r.unit.name }}<br><span class="meta">{{ row.r.unit.get_agency_display }}{% if row.r.assigned_by %} · assigned by {{ row.r.assigned_by.get_username }}{% endif %}</span>{% if row.r.note %}<br><span class="meta">{{ row.r.note }}</span>{% endif %}</td>
+        <td>{{ row.status_label }}</td>
+        <td>{{ row.r.assigned_at|date:"H:i" }}</td>
+        <td>{{ row.to_depart }}</td><td>{{ row.travel }}</td><td>{{ row.response }}</td><td>{{ row.on_scene }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+<p class="meta">To depart: assigned to moving. Travel: moving to arrival. Response: assigned to arrival. Times are recorded as units are updated in the platform.</p>
+{% else %}
+<p>No units were assigned through the platform.</p>
+{% endif %}
+
+<div class="foot">Operational information. Handle and share only as your agency's rules allow. Opening this report is recorded in the audit trail.</div>
+</body>
+</html>

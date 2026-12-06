@@ -1,0 +1,75 @@
+{% load region_names %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Response performance · last {{ days }} days</title>
+<style>
+    body { font: 14px/1.5 system-ui, "Segoe UI", Arial, sans-serif; color: #111; background: #fff; margin: 0 auto; padding: 24px; max-width: 960px; }
+    h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; border-bottom: 2px solid #111; padding-bottom: 4px; margin: 26px 0 8px; }
+    .meta { color: #444; font-size: 12px; } .banner { border: 1px solid #b00; color: #b00; padding: 6px 10px; font-size: 12px; margin-bottom: 14px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 14px 0; }
+    .card { border: 1px solid #bbb; border-radius: 8px; padding: 10px 12px; } .card b { display: block; font-size: 26px; line-height: 1.1; } .card span { font-size: 12px; color: #444; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; } th, td { border: 1px solid #bbb; padding: 5px 8px; text-align: left; } th { background: #f0f0f0; }
+    td.n { text-align: right; font-variant-numeric: tabular-nums; } .low { color: #b00; font-weight: 700; } .good { color: #0b6b2f; font-weight: 700; }
+    .bar { background: #dbe7f5; height: 14px; border-radius: 3px; } .bar i { display: block; height: 14px; background: #1b5fa7; border-radius: 3px; }
+    .actions { margin: 14px 0; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; } button, select { padding: 6px 12px; font: inherit; }
+    .note { background: #fff8e1; border: 1px solid #e0c060; padding: 8px 10px; font-size: 12px; margin-top: 14px; }
+    .none { color: #444; font-style: italic; } .foot { margin-top: 28px; font-size: 11px; color: #444; border-top: 1px solid #bbb; padding-top: 8px; }
+    @media print { .actions { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+{% if DEMO_BANNER %}<div class="banner">DEMO ENVIRONMENT: synthetic data only</div>{% endif %}
+<form class="actions" method="get">
+  <label for="d">Period:</label>
+  <select name="days" id="d" onchange="this.form.submit()">{% for c in choices %}<option value="{{ c }}"{% if c == days %} selected{% endif %}>Last {{ c }} days</option>{% endfor %}</select>
+  <button type="button" onclick="window.print()">Print or save as PDF</button>
+  <a href="/dashboard/">Back to dashboard</a>
+</form>
+<h1>Response performance: last {{ days }} days</h1>
+<div class="meta">to {{ now|date:"Y-m-d H:i" }} UTC · generated for {{ request.user.get_username }}</div>
+
+<div class="cards">
+  <div class="card"><b>{{ o.n }}</b><span>unit assignments</span></div>
+  <div class="card"><b>{{ o.reached }}</b><span>reached the scene</span></div>
+  <div class="card"><b>{{ o.median_t }}</b><span>median time to scene</span></div>
+  <div class="card"><b>{{ o.p90_t }}</b><span>90% arrived within</span></div>
+  <div class="card"><b>{% if o.met_pct is None %}-{% else %}{{ o.met_pct }}%{% endif %}</b><span>within the target time</span></div>
+  <div class="card"><b>{{ o.late_unreached }}</b><span>still not on scene, past target</span></div>
+</div>
+
+<h2>Week by week (median time to scene)</h2>
+{% if weekly %}<table><tr><th>Week starting</th><th class="n">Assignments</th><th class="n">Median</th><th style="width:40%"></th></tr>
+{% for w in weekly %}<tr><td>{{ w.week|date:"Y-m-d" }}</td><td class="n">{{ w.n }}</td><td class="n">{{ w.median_t }}</td><td><div class="bar"><i style="width:{{ w.bar }}%"></i></div></td></tr>{% endfor %}</table>
+{% else %}<p class="none">No assignments in this period.</p>{% endif %}
+
+<h2>By agency</h2>
+{% if by_agency %}<table><tr><th>Agency</th><th class="n">Assignments</th><th class="n">Reached</th><th class="n">Median</th><th class="n">90% within</th><th class="n">Within target</th></tr>
+{% for g in by_agency %}<tr><td>{{ g.label }}</td><td class="n">{{ g.n }}</td><td class="n">{{ g.reached }}</td><td class="n">{{ g.median_t }}</td><td class="n">{{ g.p90_t }}</td><td class="n">{% if g.met_pct is None %}-{% else %}<span class="{% if g.met_pct < 70 %}low{% elif g.met_pct >= 90 %}good{% endif %}">{{ g.met_pct }}%</span>{% endif %}</td></tr>{% endfor %}</table>{% else %}<p class="none">None.</p>{% endif %}
+
+<h2>By severity</h2>
+{% if by_severity %}<table><tr><th>Severity</th><th class="n">Target</th><th class="n">Assignments</th><th class="n">Median</th><th class="n">Within target</th></tr>
+{% for g in by_severity %}<tr><td>{{ g.label }}</td><td class="n">{{ g.target }} min</td><td class="n">{{ g.n }}</td><td class="n">{{ g.median_t }}</td><td class="n">{% if g.met_pct is None %}-{% else %}<span class="{% if g.met_pct < 70 %}low{% elif g.met_pct >= 90 %}good{% endif %}">{{ g.met_pct }}%</span>{% endif %}</td></tr>{% endfor %}</table>{% else %}<p class="none">None.</p>{% endif %}
+
+<h2>Checks: units sent to look at unconfirmed alerts</h2>
+{% if checks.sent %}<table><tr><th></th><th class="n">Median</th><th class="n">90% within</th></tr>
+<tr><td>Alert first seen to unit sent</td><td class="n">{{ checks.alert_to_sent_median_t }}</td><td class="n">{{ checks.alert_to_sent_p90_t }}</td></tr>
+<tr><td>Unit sent to at the place</td><td class="n">{{ checks.to_place_median_t }}</td><td class="n">{{ checks.to_place_p90_t }}</td></tr>
+<tr><td>Unit sent to reported back</td><td class="n">{{ checks.to_report_median_t }}</td><td class="n">{{ checks.to_report_p90_t }}</td></tr></table>
+<p>{{ checks.sent }} sent ({{ checks.by_kind.CAMERA }} camera alerts, {{ checks.by_kind.REPORT }} citizen reports), {{ checks.reported }} reported back, {{ checks.cancelled }} cancelled, {{ checks.open }} still open{% if checks.stuck %}, <span class="low">{{ checks.stuck }} open for more than {{ checks.stale_minutes }} minutes</span>{% endif %}.
+Found real: {{ checks.outcomes.REAL }}, false alarm: {{ checks.outcomes.FALSE_ALARM }}{% if checks.false_alarm_pct is not None %} ({{ checks.false_alarm_pct }}% of reports){% endif %}, could not tell: {{ checks.outcomes.UNCLEAR }}.
+Dispatchers opened {{ checks.confirmed }} and closed {{ checks.dismissed }}; {{ checks.overruled }} decided against what the unit found.</p>
+<p class="none">These describe how the process is working, not any officer. The {{ checks.stale_minutes }}-minute limit is a placeholder for the agencies to set.</p>{% else %}<p class="none">No checks in this period.</p>{% endif %}
+
+<h2>By region (of the incident)</h2>
+{% if by_region %}<table><tr><th>Region</th><th class="n">Assignments</th><th class="n">Reached</th><th class="n">Median</th><th class="n">Within target</th></tr>
+{% for g in by_region %}<tr><td>{{ g.label|region_name }}</td><td class="n">{{ g.n }}</td><td class="n">{{ g.reached }}</td><td class="n">{{ g.median_t }}</td><td class="n">{% if g.met_pct is None %}-{% else %}<span class="{% if g.met_pct < 70 %}low{% elif g.met_pct >= 90 %}good{% endif %}">{{ g.met_pct }}%</span>{% endif %}</td></tr>{% endfor %}</table>{% else %}<p class="none">None.</p>{% endif %}
+
+{% if slowest %}<h2>Five slowest arrivals</h2><table><tr><th>Incident</th><th>Unit</th><th>Severity</th><th class="n">Time to scene</th></tr>
+{% for x in slowest %}<tr><td><a href="/incidents/{{ x.incident }}/report/">#{{ x.incident }}</a></td><td>{{ x.unit }}</td><td>{{ x.severity }}</td><td class="n">{{ x.t }}</td></tr>{% endfor %}</table>{% endif %}
+
+<div class="note"><strong>Read this first.</strong> The target times (shown under "By severity") are <strong>placeholders to show how the report works, not official standards</strong>. Each agency must set its own; they are changed in one place (<code>PERFORMANCE_TARGETS_MIN</code> in the settings). Times come from the buttons units press, so a unit that never pressed "on scene" is not counted as arrived; one that is still open past its target is counted as late, not left out. Small numbers move the percentages a lot.</div>
+<div class="foot">Time that counts: unit assigned to unit on scene. Cancelled assignments are not judged. Viewing this report is recorded in the audit trail.</div>
+</body>
+</html>

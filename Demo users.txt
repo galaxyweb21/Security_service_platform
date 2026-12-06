@@ -1,0 +1,13 @@
+
+  police_demo      Police         updated  password: BTOFdN4_0R9wZlho
+  supervisor_demo  Police_Supervisor created  password: BwyDVFTmzMexjtUY
+  gnfs_demo        GNFS           updated  password: SEMQ2TBkIn9_1qFM
+  nadmo_demo       NADMO          updated  password: XavL2kXSXfhmTdaK
+  nia_demo         NIA_Operator   updated  password: JdmTEFdigvJBUfEi
+  dvla_demo        DVLA_Operator  updated  password: a4xIOy110KkwubAW
+  nsb_demo         NSB_Analyst    updated  password: tyZ_3oLRz-yA3JoF
+  oversight_demo   Oversight      updated  password: TRWyOOKwhOlc0mVc
+  admin_demo       System_Admin   updated  password: PY34yty05MLXY-PQ
+
+Passwords are shown once. Sign in at /api-auth/login/ or /admin/.
+

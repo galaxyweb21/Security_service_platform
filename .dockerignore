@@ -1,0 +1,9 @@
+.git
+.github
+.idea
+.env
+__pycache__
+*.pyc
+media
+staticfiles
+audit_seals.jsonl

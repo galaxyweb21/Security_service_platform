@@ -1,0 +1,190 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cameras · Ghana Security Platform</title>
+<style>
+  :root { --bg:#0e151d; --panel:#16202b; --line:#26323f; --text:#e8eef4; --muted:#9db0c2; --green:#2ecc71; --amber:#f1c40f; --red:#e74c3c; --blue:#5dade2; }
+  * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui,"Segoe UI",Arial,sans-serif; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 18px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0; } a { color:var(--blue); } .muted { color:var(--muted); font-size:12px; }
+  .bar { display:flex; gap:14px; flex-wrap:wrap; padding:10px 18px; font-size:13px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; padding:0 18px 28px; }
+  .tile { background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .view { position:relative; aspect-ratio:16/9; background:#05090d; display:grid; place-items:center; }
+  .view img { width:100%; height:100%; object-fit:contain; display:block; } .view img:not([src]) { display:none; }
+  .view .ph { color:var(--muted); font-size:13px; text-align:center; padding:10px; }
+  .view .msg { position:absolute; left:0; right:0; bottom:0; background:rgba(0,0,0,.7); color:#ffd27a; font-size:12px; padding:4px 8px; }
+  .meta { padding:10px 12px; } .row { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+  .chip { display:inline-block; padding:1px 9px; border-radius:99px; font-size:12px; font-weight:700; color:#000; }
+  .online { background:var(--green); } .stale { background:var(--amber); } .offline, .never { background:var(--red); color:#fff; }
+  button { cursor:pointer; border:0; border-radius:6px; padding:6px 12px; font:inherit; font-weight:600; background:var(--blue); color:#fff; }
+  button.stop { background:var(--red); } button[disabled] { opacity:.5; cursor:not-allowed; }
+  .view:fullscreen { aspect-ratio:auto; width:100vw; height:100vh; } .view:fullscreen .msg { font-size:14px; }
+  .warn { color:var(--amber); font-size:12px; } .note { padding:0 18px 10px; color:var(--muted); font-size:12px; max-width:900px; }
+</style>
+</head>
+<body>
+<form id="csrf" hidden>{% csrf_token %}</form>
+<header>
+  <h1>📷 Cameras</h1>
+  <div class="muted"><a href="/dashboard/">Back to dashboard</a> · <a href="/reports/cameras/">Health and accuracy report</a>{% if can_setup %} · <a href="/cameras/setup/">Camera setup</a>{% endif %}</div>
+</header>
+<div class="bar" id="summary">Loading…</div>
+<div class="bar" style="align-items:center;padding-top:0"><button id="allOn" type="button">Watch all</button><button id="allOff" type="button" class="stop">Stop all</button><span class="muted">Finds the cameras on this computer, then opens every camera that can be viewed, side by side. Or press Watch live on just the ones you want. Each view still stops after 5 minutes.</span></div>
+<div class="note">Footage is shown straight from each camera to your browser; this platform neither relays nor stores it. Every time someone opens a camera it is written to the audit trail. A view closes by itself after 5 minutes.</div>
+{% if can_review %}
+<div class="bar" style="align-items:center">
+  <button id="detectBtn" type="button">Detect cameras on this computer</button>
+  <span class="muted" id="detectMsg">Finds the webcams connected to the computer you are using and shows them here. No registration needed; the video stays in your browser and is not sent anywhere.</span>
+</div>
+<div class="grid" id="localGrid"></div>
+{% endif %}
+<div class="grid" id="grid"></div>
+<script src="{% static 'core/session_guard.js' %}"></script>
+<script src="{% static 'core/camera_viewer.js' %}"></script>
+<script>
+(function () {
+  var csrf = document.querySelector('#csrf input[name=csrfmiddlewaretoken]').value;
+  var CAN_REVIEW = {% if can_review %}true{% else %}false{% endif %};
+  var grid = document.getElementById('grid'), summary = document.getElementById('summary');
+  var live = {};   // code -> controller
+
+  function el(tag, text, cls) { var n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; }
+  function ago(s) { if (s == null) return 'never seen'; var m = Math.round(s / 60); return m < 1 ? 'just now' : (m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min ago'); }
+
+  function tile(c) {
+    var t = el('div', null, 'tile'), view = el('div', null, 'view'), img = document.createElement('img');
+    img.alt = 'Live view of ' + c.name;
+    var ph = el('div', c.viewable ? 'Press “Watch live” to open this camera.' : (CAN_REVIEW ? 'No viewing address has been set for this camera.' : 'Your role may see that the camera exists, not its footage.'), 'ph');
+    var msg = el('div', '', 'msg'); msg.hidden = true;
+    view.appendChild(img); view.appendChild(ph); view.appendChild(msg);
+    var tl = window.gspCam.tools(view, function () { return img.getAttribute('src') ? img : null; }, { name: c.name, code: c.code, csrf: csrf, canCapture: function () { return !live[c.code] || live[c.code].canCapture(); }, say: function (m) { msg.textContent = m; msg.hidden = !m; } });
+    var meta = el('div', null, 'meta'), top = el('div', null, 'row');
+    top.appendChild(el('strong', c.name + (c.demo ? ' (demo)' : '')));
+    top.appendChild(el('span', c.state === 'never' ? 'never seen' : c.state, 'chip ' + c.state));
+    meta.appendChild(top);
+    meta.appendChild(el('div', c.code + ' · ' + c.region + ' · last contact ' + ago(c.age), 'muted'));
+    if (c.waiting) meta.appendChild(el('div', '⚠ ' + c.waiting + ' alert' + (c.waiting > 1 ? 's' : '') + ' waiting for review', 'warn'));
+    var btn = el('button', 'Watch live'); btn.type = 'button'; btn.disabled = !c.viewable; btn.style.marginTop = '8px'; btn.className = 'watchbtn';
+    function stopped() { tl.stop(); btn.textContent = 'Watch live'; btn.className = 'watchbtn'; ph.hidden = false; delete live[c.code]; }
+    btn.addEventListener('click', function () {
+      if (live[c.code]) { live[c.code].stop(); return; }
+      btn.disabled = true;
+      window.gspCam.watch(img, c.code, csrf, {
+        onStop: stopped,
+        onMessage: function (m) { msg.textContent = m; msg.hidden = !m; }
+      }).then(function (ctl) {
+        btn.disabled = false;
+        if (!ctl) return;
+        live[c.code] = ctl; ph.hidden = true; tl.show(true); btn.textContent = 'Stop'; btn.className = 'stop watchbtn';
+      });
+    });
+    meta.appendChild(btn);
+    t.appendChild(view); t.appendChild(meta);
+    return t;
+  }
+
+
+  // ---- cameras on THIS computer: detected by the browser, nothing to register ----
+  (function () {
+    var btn = document.getElementById('detectBtn'); if (!btn) return;
+    var box = document.getElementById('localGrid'), msg = document.getElementById('detectMsg'), streams = [];
+    function stopAll() { streams.forEach(function (st) { st.getTracks().forEach(function (t) { t.stop(); }); }); streams = []; }
+    window.addEventListener('pagehide', stopAll);
+    function localTile(dev, i) {
+      var t = el('div', null, 'tile'), view = el('div', null, 'view'), v = document.createElement('video');
+      v.autoplay = true; v.muted = true; v.playsInline = true; v.style.cssText = 'width:100%;height:100%;object-fit:contain;display:none';
+      var ph = el('div', 'Press “Watch live” to open this camera.', 'ph'), m = el('div', '', 'msg'); m.hidden = true;
+      view.appendChild(v); view.appendChild(ph); view.appendChild(m);
+      var tl = window.gspCam.tools(view, function () { return stream ? v : null; }, { name: dev.label || 'This computer', code: 'LOCAL', csrf: csrf, say: function (x) { m.textContent = x; m.hidden = !x; } });
+      var meta = el('div', null, 'meta'), top = el('div', null, 'row');
+      top.appendChild(el('strong', dev.label || ('Camera ' + (i + 1))));
+      top.appendChild(el('span', 'this computer', 'chip online'));
+      meta.appendChild(top);
+      var b = el('button', 'Watch live'); b.type = 'button'; b.style.marginTop = '8px'; b.className = 'watchbtn';
+      var stream = null, timer = null;
+      function off() { tl.stop(); if (timer) clearTimeout(timer); timer = null; if (stream) { stream.getTracks().forEach(function (x) { x.stop(); }); stream = null; } v.srcObject = null; v.style.display = 'none'; ph.hidden = false; b.textContent = 'Watch live'; b.className = 'watchbtn'; m.hidden = true; }
+      b.addEventListener('click', function () {
+        if (stream) { off(); return; }
+        b.disabled = true;
+        navigator.mediaDevices.getUserMedia({ video: { deviceId: dev.deviceId ? { exact: dev.deviceId } : undefined } }).then(function (st) {
+          stream = st; streams.push(st); v.srcObject = st; v.style.display = 'block'; ph.hidden = true;
+          tl.show(true); b.textContent = 'Stop'; b.className = 'stop watchbtn'; b.disabled = false;
+          timer = setTimeout(off, 5 * 60 * 1000);   // same 5-minute limit as other views
+        }).catch(function (e) {
+          b.disabled = false; m.hidden = false;
+          m.textContent = (e && e.name === 'NotReadableError') ? 'Another program (for example the camera detector) is using this camera. Close it, or use the detector\'s own video link.' : 'Could not open this camera: ' + ((e && e.message) || 'permission refused') + '.';
+        });
+      });
+      meta.appendChild(b); t.appendChild(view); t.appendChild(meta); return t;
+    }
+    var running = null;
+    function run() {
+      if (running) return running;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = 'This browser cannot access cameras on a page like this. Use http://127.0.0.1:8000 or https, and a current browser.'; return Promise.resolve(false); }
+      btn.disabled = true; msg.textContent = 'Looking for cameras on this computer…';
+      running = navigator.mediaDevices.getUserMedia({ video: true }).then(function (st) {
+        st.getTracks().forEach(function (t) { t.stop(); });      // permission granted: labels are now readable
+        return navigator.mediaDevices.enumerateDevices();
+      }).then(function (all) {
+        var cams = all.filter(function (d) { return d.kind === 'videoinput'; });
+        var live = box.querySelectorAll('.watchbtn');
+        var busy = Array.prototype.some.call(live, function (x) { return x.textContent === 'Stop'; });
+        if (!busy) { box.textContent = ''; cams.forEach(function (d, i) { box.appendChild(localTile(d, i)); }); }
+        msg.textContent = cams.length ? cams.length + ' camera' + (cams.length === 1 ? '' : 's') + ' found on this computer.' : 'No camera was found on this computer.';
+        return cams.length > 0;
+      }).catch(function (e) {
+        msg.textContent = (e && e.name === 'NotAllowedError') ? 'Permission was refused. Allow the camera in the address bar and press the button again.'
+          : (e && e.name === 'NotReadableError') ? 'A camera exists but another program is using it (close the camera detector, Teams, Zoom, etc.).'
+          : 'No usable camera was found (' + ((e && e.name) || 'error') + ').';
+        return false;
+      }).then(function (ok) { btn.disabled = false; running = null; return ok; });
+      return running;
+    }
+    window.gspDetectLocal = run;
+    btn.addEventListener('click', run);
+    // Once the browser has been allowed, look again by itself on load and whenever a camera is plugged in or removed.
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'camera' }).then(function (p) { if (p.state === 'granted') run(); }).catch(function () {});
+    }
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', function () { if (!running) run(); });
+  })();
+
+  function every(stop) {
+    Array.prototype.forEach.call(document.querySelectorAll('.tile .watchbtn'), function (b) {
+      if (b.disabled) return;
+      var on = b.textContent === 'Stop';
+      if (stop ? on : !on) b.click();
+    });
+  }
+  document.getElementById('allOn').addEventListener('click', function () {
+    // find the webcams on this computer first, then open everything at once, like a CCTV wall
+    var look = window.gspDetectLocal ? window.gspDetectLocal() : Promise.resolve(true);
+    look.then(function () { every(false); });
+  });
+  document.getElementById('allOff').addEventListener('click', function () { every(true); });
+
+  function load() {
+    fetch('/api/camera-registry/', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d) { summary.textContent = 'Could not load cameras.'; return; }
+        if (Object.keys(live).length) return;          // do not rebuild tiles while someone is watching
+        var cams = d.cameras, on = cams.filter(function (c) { return c.state === 'online'; }).length;
+        var waiting = cams.reduce(function (a, c) { return a + c.waiting; }, 0);
+        summary.textContent = cams.length + ' camera' + (cams.length === 1 ? '' : 's') + ' · ' + on + ' online · ' + waiting + ' alert' + (waiting === 1 ? '' : 's') + ' waiting';
+        grid.textContent = '';
+        var order = { offline: 0, never: 1, stale: 2, online: 3 };
+        cams.sort(function (a, b) { return (order[a.state] - order[b.state]) || a.code.localeCompare(b.code); });
+        cams.forEach(function (c) { grid.appendChild(tile(c)); });
+        if (!cams.length) grid.appendChild(el('div', 'No cameras are registered yet. Use: python manage.py register_camera …', 'muted'));
+      });
+  }
+  load();
+  setInterval(load, 30000);
+})();
+</script>
+</body>
+</html>

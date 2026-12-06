@@ -1,0 +1,27 @@
+{% extends 'citizens/base.html' %}
+{% load citizen_i18n %}
+{% block title %}My reports{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>{% tr "My reports" %}</h1>
+  {% if reports %}
+  <ul class="plain">
+    {% for r in reports %}
+    <li style="border-top:1px solid var(--line);padding:12px 0">
+      <div><strong>{{ r.reference }}</strong> <span class="pill">{{ r.get_status_display }}</span></div>
+      <div class="muted">{{ r.category|title }} · {{ r.created_at|date:"j M Y, H:i" }}{% if r.is_emergency %} · emergency{% endif %}</div>
+      <div>{{ r.description|truncatechars:140 }}</div>
+      {% if r.public_note %}<div class="muted">Responders: {{ r.public_note }}</div>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p>{% tr "You have not sent any reports yet." %}</p>{% endif %}
+  <a class="btn block" href="/report/new/" style="margin-top:12px">{% tr "Report an incident" %}</a>
+</div>
+<div class="card">
+  <h2>Close my account</h2>
+  <p class="muted">This erases your name, phone number and card details and signs you out. Reports you sent are kept without your details, as security records.</p>
+  <form method="post" action="/report/close-account/" onsubmit="return confirm('Close your account and erase your details? This cannot be undone.');">
+    {% csrf_token %}<button class="btn ghost" type="submit">Close my account</button></form>
+</div>
+{% endblock %}

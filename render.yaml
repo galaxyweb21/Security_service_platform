@@ -1,0 +1,48 @@
+# Render Blueprint: one web service + one PostgreSQL database, for a DEMO with synthetic data only.
+# New > Blueprint > pick the repository. Render asks for DEMO_USER_PASSWORD once (choose 12+ characters).
+# Free plan limits are in DEPLOY_RENDER.md (sleeps after 15 min idle, free database expires after 30 days).
+databases:
+  - name: gsp-db
+    plan: free
+    region: frankfurt
+    databaseName: ghana_security_services
+    user: gsp
+
+services:
+  - type: web
+    name: ghana-security-platform
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: bash render_build.sh
+    startCommand: bash render_start.sh
+    healthCheckPath: /healthz/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gsp-db
+          property: connectionString
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: CITIZEN_ID_KEY
+        generateValue: true
+      - key: AUDIT_SEAL_KEY
+        generateValue: true
+      - key: DEMO_USER_PASSWORD        # shared password for the nine demo accounts; you choose it
+        sync: false
+      - key: TRUSTED_PROXY_COUNT       # Render's load balancer is the one proxy in front
+        value: "1"
+      - key: DJANGO_HSTS_SECONDS       # short, so a demo host name is not pinned to HTTPS for a year
+        value: "3600"
+      - key: DEMO_ENVIRONMENT
+        value: "1"
+      - key: FACE_TRACKING_ENABLED     # synthetic faces only; see the proposal before ever switching this on for real
+        value: "1"
+      - key: SMS_BACKEND               # one-time codes appear in the Render log (fake numbers only)
+        value: console
+      - key: SMS_ALLOW_CONSOLE
+        value: "1"
+      - key: ALLOW_DEMO_ALERTS
+        value: "1"

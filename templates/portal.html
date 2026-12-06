@@ -1,0 +1,25 @@
+{% extends 'citizens/base.html' %}
+{% load citizen_i18n %}
+{% block title %}Welcome{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>{% tr "Ghana Security Platform" %}</h1>
+  <p class="muted">{% tr "Choose how you want to use the platform." %}</p>
+</div>
+<div class="card">
+  <h2>{% tr "For citizens" %}</h2>
+  <p>{% tr "Report an incident to the police, fire service or ambulance, with your exact location." %}</p>
+  {% if profile %}
+    <a class="btn block" href="/report/new/">{% tr "Report an incident" %}</a>
+    <p style="margin-top:12px"><a href="/report/mine/">{% tr "See my reports" %}</a></p>
+  {% else %}
+    <a class="btn block" href="/report/register/">{% tr "Register with Ghana Card or ECOWAS card" %}</a>
+    <a class="btn ghost block" style="margin-top:10px" href="/report/login/">{% tr "Sign in" %}</a>
+  {% endif %}
+</div>
+<div class="card">
+  <h2>{% tr "For police and agency staff" %}</h2>
+  <p class="muted">{% tr "Security officers and responders sign in with their staff account." %}</p>
+  <a class="btn ghost block" href="/api-auth/login/?next=/dashboard/">{% tr "Staff sign in" %}</a>
+</div>
+{% endblock %}

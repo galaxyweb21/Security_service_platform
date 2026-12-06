@@ -1,0 +1,140 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera setup · Ghana Security Platform</title>
+<style>
+  :root { --bg:#0e151d; --panel:#16202b; --line:#26323f; --text:#e8eef4; --muted:#9db0c2; --green:#2ecc71; --amber:#f1c40f; --red:#e74c3c; --blue:#5dade2; }
+  * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui,"Segoe UI",Arial,sans-serif; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 18px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0; } h2 { font-size:15px; margin:0 0 8px; } a { color:var(--blue); } .muted { color:var(--muted); font-size:12px; }
+  main { display:grid; grid-template-columns:minmax(300px,420px) 1fr; gap:16px; padding:16px 18px; align-items:start; }
+  @media (max-width:820px) { main { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  label { display:block; margin:10px 0 3px; font-weight:600; font-size:13px; }
+  input, select { width:100%; padding:7px 9px; border-radius:6px; border:1px solid var(--line); background:#0b1219; color:var(--text); font:inherit; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  button { cursor:pointer; border:0; border-radius:6px; padding:7px 14px; font:inherit; font-weight:600; background:var(--blue); color:#fff; }
+  button.sec { background:#2b3a4a; } button.red { background:var(--red); } button[disabled] { opacity:.5; cursor:not-allowed; }
+  .err { color:#ff8a80; font-size:12px; min-height:16px; }
+  table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; font-size:13px; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  .chip { display:inline-block; padding:0 8px; border-radius:99px; font-size:11px; font-weight:700; color:#000; background:var(--green); } .chip.off { background:var(--red); color:#fff; }
+  pre { background:#05090d; border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; white-space:pre-wrap; word-break:break-all; font-size:12px; margin:6px 0; }
+  .keybox { border:2px solid var(--amber); }
+</style>
+</head>
+<body>
+<form id="csrf" hidden>{% csrf_token %}</form>
+<header>
+  <h1>🛠 Camera setup</h1>
+  <div class="muted"><a href="/cameras/">Back to cameras</a> · <a href="/dashboard/">Dashboard</a></div>
+</header>
+<main>
+  <section class="card">
+    <h2>Register a camera</h2>
+    <div class="muted">Only system administrators can do this. Every change is recorded in the audit trail.</div>
+    <form id="f" novalidate>
+      <label for="code">Camera code</label><input id="code" placeholder="CAM-ACC-0012" maxlength="24" autocomplete="off"><div class="err" id="e_code"></div>
+      <label for="name">Name / place</label><input id="name" placeholder="Kwame Nkrumah Circle, north side" maxlength="80"><div class="err" id="e_name"></div>
+      <label for="region">Region</label>
+      <select id="region"><option value="">Choose…</option>{% for code, name in regions %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select><div class="err" id="e_region"></div>
+      <div class="two"><div><label for="lat">Latitude</label><input id="lat" inputmode="decimal" placeholder="5.5700"></div>
+      <div><label for="lon">Longitude</label><input id="lon" inputmode="decimal" placeholder="-0.2150"></div></div>
+      <div style="margin-top:6px"><button type="button" class="sec" id="geo">Use my location</button> <span class="muted" id="geoMsg">Stand at the camera, or type the position.</span></div>
+      <div class="err" id="e_lat"></div>
+      <label for="view_url">Viewing address <span class="muted">(optional)</span></label>
+      <input id="view_url" placeholder="http://127.0.0.1:8081/stream"><div class="muted">For a laptop webcam run through the detector with <code>--serve 8081</code>, use <code>http://127.0.0.1:8081/stream</code>.</div><div class="err" id="e_view_url"></div>
+      <label for="view_mode">How it is shown</label>
+      <select id="view_mode">{% for m in view_modes %}<option value="{{ m }}">{% if m == 'mjpeg' %}Live stream (mjpeg){% else %}Picture refreshed every 2 s (snapshot){% endif %}</option>{% endfor %}</select><div class="err" id="e_view_mode"></div>
+      <label style="font-weight:400"><input type="checkbox" id="is_demo" style="width:auto"> This is test equipment (demo)</label>
+      <div class="err" id="e_detail"></div>
+      <button type="submit" id="save">Register camera</button>
+    </form>
+  </section>
+
+  <section>
+    <div class="card keybox" id="keyCard" hidden>
+      <h2>Camera key: copy it now</h2>
+      <div class="muted">It is shown once. Only a fingerprint is stored, so it cannot be shown again; make a new one if it is lost.</div>
+      <pre id="keyText"></pre>
+      <div class="muted">Start the detector on the camera computer with:</div>
+      <pre id="cmdText"></pre>
+      <button type="button" class="sec" id="copyCmd">Copy command</button>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <h2>Registered cameras ({{ cameras|length }})</h2>
+      <table id="tbl">
+        <thead><tr><th>Camera</th><th>Region</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        {% for c in cameras %}
+          <tr data-code="{{ c.code }}">
+            <td><strong>{{ c.name }}</strong>{% if c.is_demo %} <span class="muted">(demo)</span>{% endif %}<div class="muted">{{ c.code }}</div></td>
+            <td>{{ c.region }}</td>
+            <td><span class="chip{% if not c.is_active %} off{% endif %}">{% if c.is_active %}active{% else %}retired{% endif %}</span>
+                <div class="muted">{% if c.view_url %}viewable{% else %}no viewing address{% endif %}</div></td>
+            <td style="white-space:nowrap">
+              <button class="sec act" data-a="rotate" type="button">New key</button>
+              {% if c.is_active %}<button class="red act" data-a="disable" type="button">Retire</button>{% else %}<button class="act" data-a="enable" type="button">Reactivate</button>{% endif %}
+            </td>
+          </tr>
+        {% empty %}<tr><td colspan="4" class="muted">No cameras yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+(function () {
+  var SITE = "{{ site_url|escapejs }}";
+  var csrf = document.querySelector('#csrf input[name=csrfmiddlewaretoken]').value;
+  function $(id) { return document.getElementById(id); }
+  function post(url, body) {
+    return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, body: j }; }); });
+  }
+  function showKey(res) {
+    $('keyCard').hidden = false;
+    $('keyText').textContent = res.code + ':' + res.key;
+    $('cmdText').textContent = 'python tools/camera_laptop_demo.py --url ' + SITE + ' --camera ' + res.code + ':' + res.key + ' --serve 8081';
+    $('keyCard').scrollIntoView({ block: 'center' });
+  }
+  $('copyCmd').addEventListener('click', function () { if (navigator.clipboard) navigator.clipboard.writeText($('cmdText').textContent); this.textContent = 'Copied'; });
+  $('geo').addEventListener('click', function () {
+    if (!navigator.geolocation) { $('geoMsg').textContent = 'This browser cannot give a location; type it instead.'; return; }
+    $('geoMsg').textContent = 'Finding your position…';
+    navigator.geolocation.getCurrentPosition(function (p) {
+      $('lat').value = p.coords.latitude.toFixed(5); $('lon').value = p.coords.longitude.toFixed(5);
+      $('geoMsg').textContent = 'Position filled in (about ' + Math.round(p.coords.accuracy) + ' m).';
+    }, function () { $('geoMsg').textContent = 'Could not get your position; type it instead.'; }, { enableHighAccuracy: true, timeout: 15000 });
+  });
+  $('f').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    document.querySelectorAll('.err').forEach(function (e) { e.textContent = ''; });
+    var b = $('save'); b.disabled = true;
+    post('/cameras/setup/create/', { code: $('code').value, name: $('name').value, region: $('region').value, lat: $('lat').value, lon: $('lon').value,
+      view_url: $('view_url').value, view_mode: $('view_mode').value, is_demo: $('is_demo').checked }).then(function (r) {
+      b.disabled = false;
+      if (r.ok) { showKey(r.body); $('f').reset(); setTimeout(function () { /* list refreshes on next load */ }, 0);
+        var row = document.createElement('div'); row.className = 'muted'; row.textContent = 'Registered ' + r.body.code + '. Reload the page to see it in the list.'; $('keyCard').appendChild(row); return; }
+      var errs = (r.body && r.body.errors) || {};
+      Object.keys(errs).forEach(function (k) { ($('e_' + k) || $('e_detail')).textContent = errs[k]; });
+      if (!Object.keys(errs).length) $('e_detail').textContent = 'Something went wrong. Try again.';
+    });
+  });
+  $('tbl').addEventListener('click', function (ev) {
+    var btn = ev.target.closest('.act'); if (!btn) return;
+    var code = btn.closest('tr').getAttribute('data-code'), a = btn.getAttribute('data-a');
+    if (a === 'rotate' && !confirm('Make a new key for ' + code + '? The old key stops working at once.')) return;
+    if (a === 'disable' && !confirm('Retire ' + code + '? Its key stops working and it leaves the map.')) return;
+    post('/cameras/setup/' + encodeURIComponent(code) + '/' + a + '/').then(function (r) {
+      if (!r.ok) { alert((r.body.errors && r.body.errors.detail) || 'Could not do that.'); return; }
+      if (a === 'rotate') showKey(r.body); else location.reload();
+    });
+  });
+})();
+</script>
+</body>
+</html>

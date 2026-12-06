@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send a unit to check</title>
+<style>
+  body { font: 14px/1.5 system-ui, "Segoe UI", Arial, sans-serif; color: #111; background: #fff; margin: 0 auto; padding: 20px; max-width: 980px; }
+  h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; border-bottom: 2px solid #111; padding-bottom: 4px; margin: 22px 0 8px; }
+  .note { background: #fff8e1; border: 1px solid #e0c060; padding: 8px 10px; font-size: 12px; margin: 10px 0; }
+  .err { background: #fdecea; border: 1px solid #b00; color: #700; padding: 8px 10px; margin: 8px 0; display: none; }
+  table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ddd; vertical-align: top; }
+  button { padding: 6px 12px; font: inherit; cursor: pointer; } input[type=text] { width: 100%; box-sizing: border-box; padding: 6px; font: inherit; }
+  tr.pick { background: #eef5ff; } tr:target { outline: 3px solid #b00020; } .real { color: #b00; font-weight: 700; } .ok { color: #0b6b2f; font-weight: 700; } .meta { color: #444; font-size: 12px; }
+</style>
+</head>
+<body>
+<a href="/dashboard/">Back to dashboard</a>
+<h1>Send a unit to check</h1>
+<div class="note">For an alert or report nobody has confirmed yet. The nearest available unit goes to look and reports back. <b>This does not open an incident.</b> When the unit reports, open the incident or close the alert here. You decide, whatever the unit said. Distances and times are rough ordering aids. Every action is audited.</div>
+<form id="csrf">{% csrf_token %}</form>
+<div id="err" class="err" role="alert"></div>
+
+<h2>1. Unconfirmed alerts and reports</h2>
+<table><thead><tr><th>What</th><th>When</th><th>Units already checking</th><th></th></tr></thead><tbody id="sources"></tbody></table>
+
+<section id="nearsec" style="display:none">
+  <h2>2. Nearest available units</h2>
+  <p id="srcline" class="meta"></p>
+  <label for="inst">Instruction for the unit (optional)</label><input id="inst" type="text" maxlength="200" placeholder="e.g. Look from the road first, do not approach alone">
+  <table><thead><tr><th>Unit</th><th>Distance</th><th>About</th><th>Position from</th><th></th></tr></thead><tbody id="units"></tbody></table>
+  <p id="skipped" class="meta"></p>
+</section>
+
+<h2>3. Checks in progress and reports back</h2>
+<table><thead><tr><th>Unit</th><th>Where</th><th>Status</th><th>Result</th><th></th></tr></thead><tbody id="checks"></tbody></table>
+
+<script src="/static/core/check_alert.js"></script>
+<script>
+(function () {
+  var token = document.querySelector('#csrf input[name=csrfmiddlewaretoken]').value;
+  var $ = function (id) { return document.getElementById(id); };
+  var current = null;
+  function err(m) { var e = $('err'); e.textContent = m || ''; e.style.display = m ? 'block' : 'none'; }
+  function call(method, url, body) {
+    return fetch(url, { method: method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRFToken': token },
+      body: body ? JSON.stringify(body) : undefined }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) { throw new Error(d.error || d.detail || ('Request failed (' + r.status + ')')); } return d; });
+    });
+  }
+  function el(tag, text, cls) { var n = document.createElement(tag); if (text !== undefined && text !== null) n.textContent = text; if (cls) n.className = cls; return n; }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function when(s) { return new Date(s).toLocaleTimeString(); }
+
+  function loadSources() {
+    call('GET', '/api/check-requests/sources/').then(function (d) {
+      var tb = $('sources'); clear(tb);
+      if (!d.results.length) { var r = el('tr'); var c = el('td', 'Nothing is waiting for confirmation.'); c.colSpan = 4; r.appendChild(c); tb.appendChild(r); }
+      d.results.forEach(function (s) {
+        var tr = el('tr'); if (current && current.kind === s.kind && current.id === s.id) tr.className = 'pick';
+        tr.appendChild(el('td', (s.kind === 'CAMERA' ? 'Camera: ' : '') + s.label)); tr.appendChild(el('td', when(s.when))); tr.appendChild(el('td', String(s.checks_open)));
+        var td = el('td'); var b = el('button', s.has_position ? 'Find nearest units' : 'No map position'); b.disabled = !s.has_position;
+        b.onclick = function () { current = s; loadNearest(); loadSources(); }; td.appendChild(b); tr.appendChild(td); tb.appendChild(tr);
+      });
+    }).catch(function (e) { err(e.message); });
+  }
+  function loadNearest() {
+    err('');
+    var q = current.kind === 'CAMERA' ? 'camera_event=' : 'citizen_report=';
+    call('GET', '/api/check-requests/nearest/?' + q + current.id).then(function (d) {
+      $('nearsec').style.display = 'block';
+      $('srcline').textContent = d.source.label + ' · looking at ' + d.agency + ' units. ' + d.notice;
+      var tb = $('units'); clear(tb);
+      if (!d.units.length) { var r = el('tr'); var c = el('td', 'No available unit within range. Try another agency, or escalate by phone.'); c.colSpan = 5; r.appendChild(c); tb.appendChild(r); }
+      d.units.forEach(function (u) {
+        var tr = el('tr'); tr.appendChild(el('td', u.name + ' (' + u.code + ')')); tr.appendChild(el('td', u.km + ' km')); tr.appendChild(el('td', u.eta_minutes + ' min'));
+        tr.appendChild(el('td', u.basis === 'live' ? 'Live position' : 'Station'));
+        var td = el('td'); var b = el('button', 'Send to check');
+        b.onclick = function () {
+          var body = { unit: u.code, note: $('inst').value }; body[current.kind === 'CAMERA' ? 'camera_event' : 'citizen_report'] = current.id;
+          call('POST', '/api/check-requests/', body).then(function () { loadNearest(); loadSources(); loadChecks(); }).catch(function (e) { err(e.message); });
+        };
+        td.appendChild(b); tr.appendChild(td); tb.appendChild(tr);
+      });
+      $('skipped').textContent = d.skipped_not_available ? d.skipped_not_available + ' unit(s) skipped: busy or offline.' : '';
+    }).catch(function (e) { err(e.message); $('nearsec').style.display = 'none'; });
+  }
+  function loadChecks() {
+    call('GET', '/api/check-requests/').then(function (d) {
+      var tb = $('checks'); clear(tb);
+      if (!d.results.length) { var r = el('tr'); var c = el('td', 'No checks yet.'); c.colSpan = 5; r.appendChild(c); tb.appendChild(r); }
+      d.results.slice(0, 30).forEach(function (c) {
+        var tr = el('tr'); tr.id = 'check-' + c.id; if (c.outcome === 'REAL' && !c.decision) tr.className = 'pick'; tr.appendChild(el('td', c.unit_name)); tr.appendChild(el('td', c.place));
+        tr.appendChild(el('td', c.status_label + ' (' + when(c.sent_at) + ')'));
+        var res = el('td'); if (c.outcome) { res.appendChild(el('span', c.outcome_label, c.outcome === 'REAL' ? 'real' : 'ok')); res.appendChild(el('div', c.report_note, 'meta')); } tr.appendChild(res);
+        var td = el('td');
+        if (c.status !== 'REPORTED' && c.status !== 'CANCELLED') {
+          var b = el('button', 'Cancel'); b.onclick = function () { call('POST', '/api/check-requests/' + c.id + '/advance/', { status: 'CANCELLED', note: 'Cancelled by dispatcher' }).then(function () { loadChecks(); loadSources(); }).catch(function (e) { err(e.message); }); };
+          td.appendChild(b);
+        } else if (c.outcome && !c.decision) {
+          var yes = el('button', 'Open an incident'), no = el('button', 'Close as nothing found');
+          var decide = function (d) { return function () { if (d === 'DISMISS' && c.outcome === 'REAL' && !confirm('The unit reported this as real. Close it anyway?')) return; call('POST', '/api/check-requests/' + c.id + '/decide/', { decision: d }).then(function () { loadChecks(); loadSources(); }).catch(function (e) { err(e.message); }); }; };
+          yes.onclick = decide('CONFIRM'); no.onclick = decide('DISMISS'); td.appendChild(yes); td.appendChild(document.createTextNode(' ')); td.appendChild(no);
+        } else if (c.decision) { td.appendChild(el('span', c.decision === 'CONFIRM' ? 'Incident opened' : 'Closed: nothing found', 'meta')); if (c.incident) { td.appendChild(document.createTextNode(' ')); var li = el('a', '#' + c.incident); li.href = '/incidents/' + c.incident + '/timeline/'; td.appendChild(li); } }
+        tr.appendChild(td); tb.appendChild(tr);
+      });
+      if (window.gspCheckAlert) window.gspCheckAlert.sync(d.results);
+      if (location.hash.indexOf('#check-') === 0 && $(location.hash.slice(1)) && !scrolled) { scrolled = true; $(location.hash.slice(1)).scrollIntoView({ block: 'center' }); }
+    }).catch(function (e) { err(e.message); });
+  }
+  var scrolled = false;
+  if (window.gspCheckAlert) window.gspCheckAlert.listen();
+  loadSources(); loadChecks();
+  setInterval(function () { loadSources(); loadChecks(); }, 10000);
+})();
+</script>
+</body>
+</html>

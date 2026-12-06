@@ -1,0 +1,8 @@
+{
+  "crowd_min": 6,
+  "crowd_seconds": 5,
+  "intrusion_seconds": 2,
+  "loiter_seconds": 60,
+  "restricted_zones": [[[0.60, 0.10], [0.95, 0.10], [0.95, 0.60], [0.60, 0.60]]],
+  "loiter_zone": null
+}

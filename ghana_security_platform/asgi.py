@@ -1,0 +1,30 @@
+"""
+ASGI config for the Ghana Security Services Platform.
+
+Routes HTTP requests to Django and WebSocket connections to the alert
+consumers. WebSocket handshakes are checked against ALLOWED_HOSTS (Origin
+header) and authenticated with the Django session.
+"""
+
+import os
+
+from django.core.asgi import get_asgi_application
+
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ghana_security_platform.settings')
+
+# Initialize Django ASGI application early - required before importing
+# modules that touch the ORM.
+django_asgi_app = get_asgi_application()
+
+from channels.auth import AuthMiddlewareStack  # noqa: E402
+from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
+from channels.security.websocket import AllowedHostsOriginValidator  # noqa: E402
+
+from core.routing import websocket_urlpatterns  # noqa: E402
+
+application = ProtocolTypeRouter({
+    'http': django_asgi_app,
+    'websocket': AllowedHostsOriginValidator(
+        AuthMiddlewareStack(URLRouter(websocket_urlpatterns))
+    ),
+})

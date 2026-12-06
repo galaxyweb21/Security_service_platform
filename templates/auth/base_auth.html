@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% block title %}Sign in{% endblock %} · Ghana Security Platform</title>
+<style>
+  :root {
+    --bg:#eef2f6; --card:#ffffff; --text:#0f1b26; --muted:#5b6c7d; --line:#d7dfe8; --field:#f5f8fb;
+    --red:#ce1126; --gold:#fcd116; --green:#006b3f; --blue:#1b5fa7; --focus:#1b5fa7;
+    --err-bg:#fdecee; --err:#8a1020; --ok-bg:#e6f4ec; --ok:#0b4a2c; --warn-bg:#fff6d6; --warn:#5a4500;
+    --panel1:#06281b; --panel2:#0b3d2a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0b1117; --card:#121b24; --text:#e8eef4; --muted:#9db0c2; --line:#26323f; --field:#0e161e;
+      --blue:#6aaef2; --focus:#6aaef2; --err-bg:#3a1a1f; --err:#ffb4bd; --ok-bg:#12301f; --ok:#bfe8d0;
+      --warn-bg:#3a3010; --warn:#f3dd8a; --panel1:#04180f; --panel2:#082a1d; }
+  }
+  * { box-sizing:border-box; }
+  html,body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .shell { min-height:100%; display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); }
+  .brand { position:relative; overflow:hidden; color:#eaf5ef; padding:48px 48px 32px; display:flex; flex-direction:column; justify-content:space-between;
+    background:radial-gradient(900px 500px at 10% 0%, #0f5a3c 0%, transparent 60%), linear-gradient(160deg,var(--panel2),var(--panel1)); }
+  .brand::before { content:""; position:absolute; inset:0; opacity:.07;
+    background-image:linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px); background-size:44px 44px; }
+  .brand > * { position:relative; }
+  .flag { display:flex; width:64px; height:8px; border-radius:99px; overflow:hidden; margin-bottom:22px; }
+  .flag i { flex:1; } .flag i:nth-child(1){background:var(--red)} .flag i:nth-child(2){background:var(--gold)} .flag i:nth-child(3){background:#1fa05f}
+  .brand h1 { font-size:34px; line-height:1.15; margin:0 0 14px; letter-spacing:-.01em; }
+  .brand p { margin:0 0 10px; color:#bcd7c9; max-width:34em; }
+  .points { list-style:none; padding:0; margin:26px 0 0; display:grid; gap:12px; }
+  .points li { display:flex; gap:12px; align-items:flex-start; color:#d3e8dc; }
+  .points svg { flex:none; margin-top:3px; }
+  .brand small { color:#8fb5a2; }
+  main { display:flex; align-items:center; justify-content:center; padding:32px 20px; }
+  .card { width:100%; max-width:420px; background:var(--card); border:1px solid var(--line); border-radius:18px; padding:28px;
+    box-shadow:0 1px 2px rgba(10,30,50,.05), 0 12px 32px rgba(10,30,50,.08); }
+  .steps { display:flex; align-items:center; gap:10px; margin:0 0 20px; font-size:13px; color:var(--muted); }
+  .steps > span:not(.bar) { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+  .steps .dot { width:24px; height:24px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:12px; background:var(--line); color:var(--muted); }
+  .steps .on .dot { background:var(--green); color:#fff; } .steps .done .dot { background:var(--ok-bg); color:var(--ok); }
+  .steps .on { color:var(--text); font-weight:600; } .steps .bar { flex:1; height:2px; background:var(--line); border-radius:2px; }
+  h2 { font-size:24px; margin:0 0 6px; letter-spacing:-.01em; } .sub { color:var(--muted); margin:0 0 20px; font-size:15px; }
+  label { display:block; font-weight:600; font-size:14px; margin:16px 0 6px; }
+  .field { position:relative; }
+  input[type=text], input[type=password] { width:100%; padding:13px 14px; font:inherit; color:var(--text); background:var(--field);
+    border:1px solid var(--line); border-radius:10px; transition:border-color .15s, box-shadow .15s; }
+  input:focus { outline:none; border-color:var(--focus); box-shadow:0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
+  .field .toggle { position:absolute; right:6px; top:50%; transform:translateY(-50%); background:none; border:0; color:var(--blue); font-family:inherit; font-weight:600; font-size:13px; padding:8px 10px; cursor:pointer; border-radius:8px; }
+  .toggle:focus-visible, a:focus-visible, .btn:focus-visible, .linkbtn:focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+  .btn { display:block; width:100%; margin-top:20px; background:var(--green); color:#fff; border:0; border-radius:10px; padding:14px; font:inherit; font-weight:700; cursor:pointer; text-align:center; text-decoration:none; transition:filter .15s, transform .05s; }
+  .btn:hover { filter:brightness(1.08); } .btn:active { transform:translateY(1px); } .btn[disabled] { opacity:.6; cursor:wait; }
+  .btn.ghost { background:transparent; color:var(--blue); border:1px solid var(--line); }
+  .msg { border-radius:10px; padding:10px 12px; margin:0 0 14px; font-size:14px; }
+  .msg.err { background:var(--err-bg); color:var(--err); } .msg.warn { background:var(--warn-bg); color:var(--warn); } .msg.ok { background:var(--ok-bg); color:var(--ok); }
+  .hint { font-size:13px; color:var(--muted); margin-top:6px; } .caps { display:none; color:var(--warn); } 
+  .foot { margin-top:18px; text-align:center; font-size:14px; color:var(--muted); }
+  .foot a, .linkbtn { color:var(--blue); text-decoration:none; background:none; border:0; font:inherit; cursor:pointer; padding:0; }
+  .foot a:hover, .linkbtn:hover { text-decoration:underline; }
+  .code { text-align:center; letter-spacing:.35em; font:700 26px ui-monospace,Menlo,Consolas,monospace !important; padding:14px !important; }
+  code.secret { display:block; font:600 18px/1.4 ui-monospace,Menlo,Consolas,monospace; letter-spacing:.08em; word-break:break-all; background:var(--field); border:1px dashed var(--line); border-radius:10px; padding:12px; margin:8px 0; user-select:all; }
+  ol.how { padding-left:20px; margin:0 0 6px; } ol.how li { margin-bottom:10px; }
+  ul.codes { columns:2; list-style:none; padding:14px; margin:0 0 12px; font:600 16px ui-monospace,Menlo,Consolas,monospace; background:var(--field); border:1px solid var(--line); border-radius:10px; }
+  a.uri { word-break:break-all; font-size:13px; color:var(--blue); }
+  .signout { margin-top:14px; text-align:center; }
+  @media (max-width: 880px) { .shell { grid-template-columns:1fr; } .brand { padding:24px 22px; } .brand h1 { font-size:24px; } .points, .brand .long { display:none; } main { padding:20px 16px 40px; } }
+  @media print { .brand { display:none; } }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="brand" aria-label="About this system">
+    <div>
+      <div class="flag" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1>Ghana Security<br>Services Platform</h1>
+      <p>One shared picture for Police, GNFS, NADMO and the agencies that work with them.</p>
+      <p class="long">Live incidents on a Ghana-only map, directions to the scene, and response tracking from dispatch to cleared.</p>
+      <ul class="points">
+        <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7bd6a4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span>Role-based access: you only see what your duties need.</span></li>
+        <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7bd6a4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><span>Two-factor sign-in protects supervisor and admin accounts.</span></li>
+        <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7bd6a4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>Every sign-in and lookup is recorded in a tamper-evident audit trail.</span></li>
+      </ul>
+    </div>
+    <small>Authorised use only. Activity is monitored and audited.</small>
+  </aside>
+  <main>
+    <div class="card">
+      <nav class="steps" aria-label="Sign-in steps">
+        <span class="{% block s1 %}on{% endblock %}"><span class="dot">{% block s1n %}1{% endblock %}</span> Password</span>
+        <span class="bar" aria-hidden="true"></span>
+        <span class="{% block s2 %}{% endblock %}"><span class="dot">2</span> Code</span>
+      </nav>
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+{% block script %}{% endblock %}
+</body>
+</html>
